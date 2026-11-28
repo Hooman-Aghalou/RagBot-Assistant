@@ -22,6 +22,14 @@ build/
 # Local-only project files: evidence, RagBot baseline, toolchains, scratch (see AGENTS.md)
 local/
 
+# Generated assistant backups and resumable download parts
+assistant-lean-*.zip
+.assistant-lean-*.partial.zip
+assistant-*.tar.zst
+assistant-*.tar.zst.partial
+assistant-*.tar.zst.sha256
+.assistant-*.tar.zst.parts/
+
 # Shared agent skills live only on the dev server
 .agents/
 .claude/skills
