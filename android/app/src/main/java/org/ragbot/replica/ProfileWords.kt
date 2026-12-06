@@ -123,6 +123,10 @@ internal object ProfileWords {
     private val choices =
         mapOf(
             "account-transfer-reason" to w("علت انتقال", "علت انتقال چیست؟"),
+            AccountTransferFixture.METHOD_REF to w(
+                AccountTransferFixture.METHOD_LABEL,
+                "کدام روش انتقال را می‌خواهید؟",
+            ),
             "group-row-*-reason" to w("علت انتقال", "علت انتقال این ردیف چیست؟"),
             "schedule-frequency" to w("دوره تکرار", "انتقال هر چند وقت تکرار شود؟"),
             "schedule-day" to w("روز انتقال", "در چه روزی انجام شود؟"),

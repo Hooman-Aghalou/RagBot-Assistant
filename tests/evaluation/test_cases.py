@@ -17,7 +17,7 @@ from assistant.agent_nodes import plan_for
 from assistant.intent import KNOWLEDGE, NOT_SURE
 from assistant.lookups import FixtureLookups, source_of
 from assistant.navigator import HOME, Navigator, Requirement
-from assistant.words import options, when
+from assistant.words import INTERBANK_METHOD, options, when
 
 FOLDER = Path("tests/evaluation")
 DECISION = Path("docs/decisions/0031-real-looking-mock-data.md")  # the hash since D-031
@@ -137,7 +137,11 @@ def check_case(case: dict, prefix: str) -> None:
         if FEATURES[expect["intent"]]["form"] is None:
             assert expect["end"] == "completed", case["id"]
         else:
-            assert set(expect["values"]) == set(wanted) and expect["end"] == "ready_for_user", case["id"]
+            required = set(wanted)
+            if expect["intent"] == "interbank_transfer":
+                # These cases predate #238. Keep checking their original complete field set.
+                required.discard(INTERBANK_METHOD)
+            assert set(expect["values"]) == required and expect["end"] == "ready_for_user", case["id"]
     for turn in case["turns"][1:]:
         if turn.startswith(OPTION):
             ref = turn[len(OPTION) :]

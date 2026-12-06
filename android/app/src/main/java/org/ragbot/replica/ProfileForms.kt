@@ -58,7 +58,10 @@ internal object ProfileForms {
                     mockInput("card-transfer-password", "رمز دوم"),
                 ),
                 ProfileForm("S-192", accountTransfer("contacts.account")),
-                ProfileForm("S-191", accountTransfer("contacts.iban")),
+                ProfileForm(
+                    "S-191",
+                    accountTransfer("contacts.iban") + choice(AccountTransferFixture.METHOD_REF).needed,
+                ),
                 form("S-173", text("account-transfer-note")),
                 form(
                     "S-187",

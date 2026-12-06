@@ -14,6 +14,7 @@ from assistant.lookups import GENERIC, FixtureLookups, plain
 from assistant.models import Chat
 from assistant.replies import offered
 from assistant.task_runner import PERSIAN_DIGITS, TaskStopped, money_value
+from assistant.words import INTERBANK_METHOD
 
 LONG_NUMBER = re.compile(r"\d{12,}")
 SHOWN = re.compile(r"\*{4}(\d{4})")  # how a long number is shown to the model
@@ -204,9 +205,23 @@ def checked(values: dict, requirements: list[dict], messages: list[str], lookups
     """Only the values the plan asks for, each in the form the task runner takes."""
     wanted = {item["ref"]: item for item in requirements}
     kept = {}
+    method = wanted.get(INTERBANK_METHOD)
+    if method:
+        # Keep a method named by the user, including after an unrelated edit. A model guess
+        # and a turn naming multiple methods both leave the choice open.
+        for message in reversed(messages):
+            named = [
+                option["key"]
+                for option in method["options"]
+                if re.search(rf"(?<!\w){re.escape(plain(option['label']))}(?!\w)", plain(message))
+            ]
+            if named:
+                if len(named) == 1:
+                    kept[INTERBANK_METHOD] = named[0]
+                break
     for ref, value in values.items():
         item = wanted.get(ref)
-        if item is None:
+        if item is None or ref == INTERBANK_METHOD:
             continue
         if item["type"] == "money":
             good = money(value, messages)

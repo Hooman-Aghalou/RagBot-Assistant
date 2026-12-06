@@ -6,7 +6,7 @@ here asks the user to let the assistant confirm: only the user confirms, on the 
 """
 
 from assistant import words
-from assistant.lookups import Candidate, FixtureLookups
+from assistant.lookups import Candidate, FixtureLookups, plain
 from assistant.steps import masked
 
 KNOWLEDGE = "پاسخ به پرسش‌های عمومی در این مرحله فعال نیست"
@@ -66,6 +66,15 @@ def offered(lookups: FixtureLookups, item: dict) -> list[Candidate]:
     if words.has_installments(item["ref"]):
         return [record for record in records if lookups.installments(item["lookup"], record.key)]
     return records
+
+
+def interbank_answer(answer: str, options: list[dict]) -> str:
+    """A typed method label is the same choice as its button while the method is being asked."""
+    label = plain(answer)
+    for option in options:
+        if option["ref"].startswith(words.INTERBANK_METHOD + "=") and label == option["label"]:
+            return option["ref"]
+    return answer
 
 
 def lookup_options(lookups: FixtureLookups, wanted: list[dict]) -> list[dict]:

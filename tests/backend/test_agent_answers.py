@@ -49,21 +49,60 @@ def test_a_hidden_number_inside_words_is_put_back() -> None:
     assert sent_values(app)["card-transfer-destination"] == "6037990836388880"
 
 
-def test_a_typed_iban_not_saved_reaches_the_review() -> None:
-    sentence = "۴۰۰ هزار تومن از سپرده کوتاه‌مدت به شبا IR910180319412535974461725 بفرست، بابت اجاره"
-    found = {
-        "account-transfer-source": "سپرده کوتاه‌مدت",
-        "account-transfer-destination": "شبا IR****1725",
-        "account-transfer-amount": {"value": 400000, "unit": "IRT"},
-        "account-transfer-reason": "پرداخت اجاره",
-    }
+INTERBANK = {"choice": "interbank_transfer"}
+IBAN_SENTENCE = "۴۰۰ هزار تومن از سپرده کوتاه‌مدت به شبا IR910180319412535974461725 بفرست"
+IBAN_FIELDS = {
+    "account-transfer-source": "سپرده کوتاه‌مدت",
+    "account-transfer-destination": "شبا IR****1725",
+    "account-transfer-amount": {"value": 400000, "unit": "IRT"},
+    "account-transfer-reason": "پرداخت اجاره",
+}
+METHOD = "account-transfer-method"
+
+
+@pytest.mark.parametrize(("label", "key"), [("پایا", "PAYA"), ("ساتنا", "SATNA"), ("پل", "POL")])
+def test_a_typed_iban_and_the_users_named_method_reach_review(label: str, key: str) -> None:
+    found = IBAN_FIELDS | {METHOD: None}
     app = RecordingApp()
-    result = build_agent(FakeChat([{"choice": "interbank_transfer"}, found]), app).invoke(
-        new_request("c", sentence), CONFIG
+    result = build_agent(FakeChat([INTERBANK, found]), app).invoke(
+        new_request("c", f"{IBAN_SENTENCE}، بابت اجاره، با {label}"), CONFIG
     )
     assert result["task_state"] == "ready_for_user"
     assert sent_values(app)["account-transfer-destination"] == "IR910180319412535974461725"
     assert sent_values(app)["account-transfer-reason"] == "0"
+    assert sent_values(app)[METHOD] == key
+
+
+@pytest.mark.parametrize("reply", ["ساتنا", f"{METHOD}=SATNA"])
+def test_method_waits_for_the_base_details_and_requires_the_users_choice(reply: str) -> None:
+    found = IBAN_FIELDS | {"account-transfer-reason": None, METHOD: "پل"}
+    app = RecordingApp()
+    graph = build_agent(FakeChat([INTERBANK, found]), app)
+    pending = graph.invoke(new_request("c", IBAN_SENTENCE), CONFIG)["__interrupt__"][0].value
+    assert pending["fields"] == ["account-transfer-reason"]
+    assert METHOD not in sent_values(app)
+    pending = graph.invoke(Command(resume="account-transfer-reason=0"), CONFIG)["__interrupt__"][0].value
+    assert pending["fields"] == [METHOD]
+    assert [item["label"] for item in pending["options"]] == ["پایا", "ساتنا", "پل", "لغو"]
+    assert not reviewed(app) and METHOD not in sent_values(app)
+    result = graph.invoke(Command(resume=reply), CONFIG)
+    assert result["task_state"] == "ready_for_user"
+    assert sent_values(app)[METHOD] == "SATNA"
+    assert app.sent[-1] == ("show_review", {})
+
+
+def test_a_method_named_before_the_amount_survives_the_next_answer() -> None:
+    found = IBAN_FIELDS | {"account-transfer-amount": None}
+    app = RecordingApp()
+    graph = build_agent(FakeChat([INTERBANK, found, IBAN_FIELDS | {METHOD: "ساتنا"}]), app)
+    sentence = "از سپرده کوتاه‌مدت با پل به شبا IR910180319412535974461725 بفرست، بابت اجاره"
+    pending = graph.invoke(new_request("c", sentence), CONFIG)["__interrupt__"][0].value
+    assert pending["fields"] == ["account-transfer-amount"]
+    assert METHOD not in sent_values(app)
+    result = graph.invoke(Command(resume="۴۰۰ هزار تومان"), CONFIG)
+    assert result["task_state"] == "ready_for_user"
+    assert sent_values(app)[METHOD] == "POL"
+    assert sent_values(app)["account-transfer-amount"] == {"value": 4000000, "unit": "IRR"}
 
 
 SCHEDULE = {"schedule-title": "اجاره آپارتمان", "schedule-start": "1405/09/01", "schedule-end": "1405/12/01"}

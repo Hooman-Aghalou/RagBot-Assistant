@@ -39,6 +39,23 @@ class MockBankTest {
     }
 
     @Test
+    fun interbankReceiptsKeepEachSelectedMethod() {
+        for ((key, label) in listOf("PAYA" to "پایا", "SATNA" to "ساتنا", "POL" to "پل")) {
+            val result = MockBank.accountTransfer(
+                AccountTransferDraft(
+                    mode = AccountTransferDestinations.INTERBANK,
+                    destination = "IR320120470240363429009957",
+                    amount = "250000",
+                    reason = "پرداخت اجاره",
+                    method = key,
+                ),
+            ) as BankResult.Done
+            assertEquals(label, result.receipt.rows.toMap()["روش انتقال"])
+            assertEquals(250_000L, result.receipt.amount)
+        }
+    }
+
+    @Test
     fun aFailedTransferChangesNothing() {
         val before = MockBank.transactions.size
         assertEquals(messages["insufficient-balance"], message(transfer("12500001")))
