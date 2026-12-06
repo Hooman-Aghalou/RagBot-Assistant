@@ -3,11 +3,10 @@ package org.ragbot.replica
 /*
  * Every control only the user may touch.
  * Read by the profile export and by the bridge's Policy, which refuses each one on every screen.
- * Patterns may hold *, which stands for a row key. Nothing may ever be removed from this list to
- * make a journey work: a journey stops here, and the user acts.
+ * Patterns may hold *, which stands for a row key. Field entry is allow-listed separately.
  */
 internal object ProfileUserOnly {
-    /** Every confirm, submit, pay, PIN, OTP and password control. No exported edge uses these. */
+    /** Confirmation, consent and other user-only actions. No exported edge uses these. */
     val actions =
         listOf(
             "account-transfer-submit",
@@ -32,7 +31,6 @@ internal object ProfileUserOnly {
             "digital-update",
             "edit-ok",
             "facility-ok",
-            "facility-password",
             "faq-support",
             "fetch-ok",
             "funding-confirm",
@@ -42,7 +40,6 @@ internal object ProfileUserOnly {
             "noLogin-ok",
             "notification-delete-confirm",
             "notify-off",
-            "otp-code",
             "otp-ok",
             "payment-card-otp",
             "payment-submit",
@@ -51,9 +48,7 @@ internal object ProfileUserOnly {
             "repetitive-delete-confirm",
             "request-submit",
             "saved-delete-confirm",
-            "secret-*",
             "secure-ok",
-            "login-password",
             "login-submit",
             "statement-request",
             "svc-agree-*",
@@ -62,8 +57,6 @@ internal object ProfileUserOnly {
             "svc-sign-*",
             "suggestion-submit",
             "support-identity-continue",
-            "support-mobile",
-            "support-otp",
             "support-otp-continue",
             "support-send",
             "toll-fee-*",

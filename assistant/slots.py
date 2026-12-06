@@ -46,7 +46,7 @@ def hidden(messages: list[str]) -> list[str]:
     ]
 
 
-def extract_prompt(messages: list[str], wanted: list[dict]) -> str:
+def extract_prompt(messages: list[str], wanted: list[dict], guidance: str = "") -> str:
     """The question for the model: the offered requirements and the user's words."""
     lines = [
         "Fill in these values from the user's Persian messages. Use null for any value the user did",
@@ -63,6 +63,10 @@ def extract_prompt(messages: list[str], wanted: list[dict]) -> str:
         "Later messages answer the assistant's questions and replace anything they change.",
         "Messages:",
     ]
+    if any("تاریخ" in (item["description"] or "") for item in wanted) and not guidance:
+        lines.insert(-1, "Write spoken calendar dates as YYYY/MM/DD in the user's calendar.")
+    if guidance:
+        lines.insert(-1, guidance)
     lines += [f"{index}. «{text}»" for index, text in enumerate(hidden(messages), start=1)]
     return "\n".join(lines)
 
@@ -74,7 +78,7 @@ def shape(item: dict) -> dict:
     return {"enum": item["options"]} if item.get("options") else {"type": "string"}
 
 
-def extract(chat: Chat, messages: list[str], requirements: list[dict]) -> dict:
+def extract(chat: Chat, messages: list[str], requirements: list[dict], *, guidance: str = "") -> dict:
     """The model's values for the offered requirements, leaving out the ones it set to null."""
     schema = {
         "type": "object",
@@ -82,7 +86,7 @@ def extract(chat: Chat, messages: list[str], requirements: list[dict]) -> dict:
         "required": [item["ref"] for item in requirements],
         "additionalProperties": False,
     }
-    answer = chat.json(extract_prompt(messages, requirements), schema)
+    answer = chat.json(extract_prompt(messages, requirements, guidance), schema)
     return {ref: value for ref, value in answer.items() if value is not None}
 
 

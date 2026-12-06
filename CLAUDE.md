@@ -25,6 +25,9 @@ plan disagree, stop and ask the managers; do not improvise.
    development addresses only. Do not copy endpoint defaults from the APK.
 4. **The assistant never authorizes or submits a transaction.** No tool, command, executor
    action, alias, deep link or side effect may reach the user-only confirmation handler.
+   In the mock replica, the assistant may populate supported fields from typed or dictated
+   synthetic values, including dates, PINs, CVV2 and one-time codes. These values may appear
+   in conversation and procedure history. Field entry has no separate confirmation.
 5. **The model gets no SQL tools or database credentials.** Business data is reached only
    through the application adapter's HTTP APIs.
 6. **Money is exact integers** with an explicit unit. Never use floating point for amounts.

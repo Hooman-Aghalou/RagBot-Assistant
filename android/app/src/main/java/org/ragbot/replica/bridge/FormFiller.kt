@@ -38,7 +38,10 @@ internal class FormFiller(private val actions: Actions, private val navigator: N
      * transfer's day: then the dialog is left for that field.
      */
     private fun setField(ref: String, value: String, next: String?): Ending? {
-        if (actions.find(ref)?.editable == true) return actions.type(ref, value)
+        val state = actions.state()
+        if (Policy.fillable(state.screen, ref, state.modal != null)?.mockInput == true ||
+            actions.find(ref)?.editable == true
+        ) return actions.type(ref, value)
         if (!Policy.isSafeKey(value)) return failed("invalid_value")
         val option = "$ref-$value"
         // A choice already made is left as it is: a second tap would untick a checkbox, such as a

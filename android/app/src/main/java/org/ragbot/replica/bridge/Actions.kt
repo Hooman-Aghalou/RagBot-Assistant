@@ -52,15 +52,20 @@ internal class Actions(
 
     /** Types through the field's own handler and reads it back. Null means set. */
     fun type(ref: String, text: String): Ending? {
-        val screen = controls.state().screen
-        if (!Policy.mayType(ref, screen)) return failed("policy_refused")
+        val state = controls.state()
+        val field = Policy.fillable(state.screen, ref, state.modal != null)
+            ?: return failed("policy_refused")
         val control = controls.find(ref) ?: return blocked("control_not_shown:$ref")
-        if (control.password) return failed("policy_refused")
+        if (control.password && !field.mockInput) return failed("policy_refused")
         if (!control.enabled) return blocked("control_disabled:$ref")
+        if (!control.editable) return failed("control_not_editable")
         controls.setText(ref, text)
         // A money field shows separators, so only its digits are compared.
         val wanted = comparable(text)
-        val set = waitUntil { controls.find(ref)?.let { comparable(it.text) } == wanted }
+        val set = waitUntil {
+            if (field.mockInput) controls.matchesText(ref, text)
+            else controls.find(ref)?.let { comparable(it.text) } == wanted
+        }
         return if (set) null else failed("field_not_set")
     }
 

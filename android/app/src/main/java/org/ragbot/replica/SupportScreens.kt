@@ -195,11 +195,12 @@ private fun FaqPage(page: String, scenario: String, onOpen: (String) -> Unit) {
         }
     }
     if (identityStep > 0) {
-        ModalBottomSheet(
-            onDismissRequest = {
+        AssistantFormDialog(
+            onDismiss = {
                 identityStep = 0
                 otp = ""
-            }
+            },
+            alignment = Alignment.BottomCenter,
         ) {
             Column(Modifier.fillMaxWidth().imePadding().padding(20.dp)) {
                 Text("احراز هویت نمایشی؛ هیچ پیامکی ارسال نمی‌شود.")

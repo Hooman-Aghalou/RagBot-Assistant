@@ -3,7 +3,7 @@ package org.ragbot.replica.bridge
 /*
  * The command, observation and result of contracts/schemas, as Kotlin data.
  * Used by every bridge file. Property names match the contract's JSON names on purpose, so this
- * code reads against contracts/. It holds no logic and can never carry a secret field's value.
+ * code reads against contracts/. Commands may contain synthetic mock inputs.
  */
 
 /** The only operations the executor accepts. None of them submits or authorizes. */
@@ -43,7 +43,7 @@ internal data class ObservedDraft(
     val review_version: Long,
 )
 
-/** What the app shows right now. Field values are masked and never secret. */
+/** What the app shows. Masked mock fields report presence only. */
 internal data class Observation(
     val observation_version: Long,
     val app_version: Long,

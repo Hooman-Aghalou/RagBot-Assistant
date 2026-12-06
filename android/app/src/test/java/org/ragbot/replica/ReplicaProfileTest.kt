@@ -21,6 +21,7 @@ class ReplicaProfileTest {
     private fun fieldJson(field: FormField) =
         "{\"ref\": ${quote(field.ref)}, \"type\": ${quote(field.type)}" +
             (if (field.secret) ", \"secret\": true" else "") +
+            (if (field.mockInput) ", \"mock_input\": true" else "") +
             (if (field.requires) ", \"requires\": true" else "") +
             optional("ask", field.ask) +
             optional("description", field.description) +
@@ -64,6 +65,7 @@ class ReplicaProfileTest {
             "  \"screens\": ${block(screens)},\n" +
             "  \"edges\": ${block(edges)},\n" +
             "  \"forms\": ${block(forms)},\n" +
+            "  \"dialog_fields\": [${ProfileForms.dialogFields.joinToString(", ", transform = ::fieldJson)}],\n" +
             "  \"features\": ${block(features)},\n" +
             "  \"user_only_actions\": ${block(userOnly)}\n}\n"
     }

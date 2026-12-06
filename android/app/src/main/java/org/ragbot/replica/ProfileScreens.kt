@@ -620,26 +620,28 @@ private fun Facilities(page: String, toggles: List<String>, onToggles: (List<Str
         }
     }
     pending?.let { key ->
-        AlertDialog(
-            onDismissRequest = { pending = null },
-            title = { Text("رمز ورود") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        password,
-                        { password = it },
-                        Modifier.testTag("facility-password"),
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                    )
-                    Text(
-                        "رمز در این نسخه نمایشی بررسی نمی‌شود.",
-                        fontSize = 11.sp,
-                        color = Color.Gray,
-                    )
-                }
-            },
-            confirmButton = {
+        AssistantFormDialog(onDismiss = {
+            pending = null
+            password = ""
+        }) {
+            Text("رمز ورود")
+            OutlinedTextField(
+                password,
+                { password = it },
+                Modifier.testTag("facility-password"),
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            Text(
+                "رمز در این نسخه نمایشی بررسی نمی‌شود.",
+                fontSize = 11.sp,
+                color = Color.Gray,
+            )
+            Row {
+                TextButton({
+                    pending = null
+                    password = ""
+                }) { Text("انصراف") }
                 TextButton(
                     {
                         onToggles(if (key in toggles) toggles - key else toggles + key)
@@ -648,12 +650,9 @@ private fun Facilities(page: String, toggles: List<String>, onToggles: (List<Str
                     },
                     Modifier.testTag("facility-ok"),
                     enabled = password.isNotEmpty(),
-                ) {
-                    Text("تایید")
-                }
-            },
-            dismissButton = { TextButton({ pending = null }) { Text("انصراف") } },
-        )
+                ) { Text("تایید") }
+            }
+        }
     }
 }
 

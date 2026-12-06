@@ -2,7 +2,7 @@ package org.ragbot.replica
 
 /*
  * The pieces ProfileForms builds its forms from: field makers, and the field groups several forms
- * share. It only describes fields. A secret field gets no words, so it can never be asked for.
+ * share. Masked mock fields have a spoken label and stay out of observed values.
  */
 internal object FormParts {
     private fun field(ref: String, type: String, lookup: String? = null): FormField {
@@ -24,7 +24,8 @@ internal object FormParts {
 
     fun choice(ref: String) = field(ref, "choice")
 
-    fun secret(ref: String) = FormField(ref, "text", secret = true)
+    fun mockInput(ref: String, label: String) =
+        FormField(ref, "text", description = label, mockInput = true)
 
     /** The same field, marked as one its screen needs. */
     val FormField.needed
@@ -32,11 +33,11 @@ internal object FormParts {
 
     fun form(id: String, vararg fields: FormField) = ProfileForm(id, fields.toList())
 
-    val cardSecrets =
+    val cardInputs =
         listOf(
-            secret("payment-card-cvv2"),
-            secret("payment-card-expiry"),
-            secret("payment-card-password"),
+            mockInput("payment-card-cvv2", "CVV2"),
+            mockInput("payment-card-expiry", "تاریخ انقضا"),
+            mockInput("payment-card-password", "رمز دوم"),
         )
 
     fun cardTransfer(source: String) =
@@ -86,16 +87,16 @@ internal object FormParts {
         )
 
     fun paidConversion(source: String) =
-        listOf(ref("conversion-source", source).needed) + cardSecrets
+        listOf(ref("conversion-source", source).needed) + cardInputs
 
-    val secureSecrets =
-        listOf(secret("secure-cvv2"), secret("secure-expiry"), secret("secure-password"))
+    val secureInputs =
+        listOf(mockInput("secure-cvv2", "CVV2"), mockInput("secure-expiry", "تاریخ انقضا"), mockInput("secure-password", "رمز دوم"))
     val noLoginBlock =
         listOf(
             text("noLogin-number"),
-            secret("noLogin-expiry"),
-            secret("secret-cvv2"),
-            secret("secret-password"),
+            mockInput("noLogin-expiry", "تاریخ انقضا"),
+            mockInput("secret-cvv2", "CVV2"),
+            mockInput("secret-password", "رمز دوم"),
         )
 
     fun walletAmount(source: String) =

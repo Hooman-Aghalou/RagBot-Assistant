@@ -44,14 +44,14 @@ flowchart LR
 
 - **`begin`** is door A of [D-034](../decisions/0034-conversation-flow.md). It starts each new
   message with an empty list of steps and puts it in the history (`turns`, the last 8 lines).
-  - A typed secret (a PIN, password, CVV2 or code with its digits) is refused, and the history
-    keeps «[حذف شد]» instead.
+  - A named synthetic value for a visible mock form uses the shared form reader and fill command.
+    It stays in the conversation and procedure history.
   - A typed confirm request is refused.
   - «لغو» or a whole-message cancel phrase cancels the open task, or says nothing is going on.
   - Before these, a task at its review whose app has left that page (the user confirmed it or left
     it) ends, and the message is a new request, as in the workflow (P6-12, `Lifecycle.taken_over`).
 
-  None of these calls the model.
+  Confirmation and cancellation are handled in code.
 - **`think`** sends the model one prompt. It holds:
   - the rules;
   - the tools it may call now;
@@ -113,8 +113,8 @@ only commands are `navigate`, `fill_form` and `show_review`.
 
 ## Guards, in code, whatever the model says
 
-- **The fast path** runs before the model at both doors. A secret never reaches the history or a
-  prompt. Typed at a question (`ask_user`, `ask_which` or the switch question), a secret or a
+- **The confirmation fast path** runs before the model at both doors. Only the mock form reader
+  accepts named synthetic values. Typed at a question (`ask_user`, `ask_which` or the switch question), a secret or a
   confirm request is refused at once and the same question asked again, without the model.
 - **A task the model just started cannot be cancelled by it.** `cancel_task` is not offered for a
   task started after the user's last words. Seen live: the model started the new transfer, then

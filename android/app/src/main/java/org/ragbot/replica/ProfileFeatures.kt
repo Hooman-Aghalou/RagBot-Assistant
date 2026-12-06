@@ -104,7 +104,7 @@ internal object ProfileFeatures {
             feature("loans", "تسهیلات جاری و پرداخت اقساط", "Show the current loans, read-only.", "S-338"),
             feature("loan_groups", "تسهیلات باشگاه مشتریان", "Show the loan groups, read-only.", "S-307"),
             filled("identifier_conversion", "تبدیل حساب، کارت و شبا", "Convert an account, card or IBAN identifier.", "S-202"),
-            filled("paid_identifier_inquiry", "تبدیل کارت به شبا", "Open the paid identifier inquiry; card secrets stay with the user.", "S-203", cards),
+            filled("paid_identifier_inquiry", "تبدیل کارت به شبا", "Prepare the paid identifier inquiry up to its user confirmation.", "S-203", cards),
         )
 
     private val accountsAndCards =
@@ -114,7 +114,7 @@ internal object ProfileFeatures {
             filled("statement_request", "درخواست صورتحساب", "Prepare a statement file request.", "S-086", accounts),
             feature("transaction_history", "سوابق تراکنش‌ها", "Show the transaction history.", "S-091"),
             feature("cards", "اطلاعات کارت", "Show card information.", "S-012"),
-            filled("card_balance", "موجودی بن کارت", "Open the secure balance form; its secrets stay with the user.", "S-119"),
+            filled("card_balance", "موجودی بن کارت", "Open the secure mock balance form up to its user confirmation.", "S-119"),
             feature("card_request", "درخواست کارت", "Prepare a new card request up to its confirmation.", "S-128", "S-124", accounts),
             feature("card_block_and_pin", "مسدودی کارت", "Open card blocking; the block itself stays with the user.", "S-121"),
             feature("wallet_card", "اولین کیف کارت", "Prepare a wallet card request up to its confirmation.", "S-139", "S-140"),
@@ -150,10 +150,10 @@ internal object ProfileFeatures {
             feature("digital_cheque_activation", "فعالسازی با هامون", "Open digital cheque activation; the signature stays with the user.", "S-157"),
             filled("digital_cheque_transfer", "واگذاری چک دیجیتال", "Prepare a digital cheque transfer up to its review.", "S-151", accounts + "digital_cheques"),
             feature("vehicles", "خدمات خودرو", "Show the vehicle services menu.", "S-253"),
-            filled("annual_toll", "عوارض سالانه", "Fill the annual toll inquiry; its OTP stays with the user.", "S-241"),
-            filled("traffic_toll", "عوارض شهرداری", "Fill the traffic toll inquiry; its OTP stays with the user.", "S-275"),
-            filled("freeway_toll", "عوارض آزادراهی", "Fill the freeway toll inquiry; its OTP stays with the user.", "S-250"),
-            filled("pollution_inquiry", "تردد طرح آلودگی هوا", "Fill the pollution inquiry; its OTP stays with the user.", "S-257"),
+            filled("annual_toll", "عوارض سالانه", "Fill the annual toll inquiry; the user verifies the OTP.", "S-241"),
+            filled("traffic_toll", "عوارض شهرداری", "Fill the traffic toll inquiry; the user verifies the OTP.", "S-275"),
+            filled("freeway_toll", "عوارض آزادراهی", "Fill the freeway toll inquiry; the user verifies the OTP.", "S-250"),
+            filled("pollution_inquiry", "تردد طرح آلودگی هوا", "Fill the pollution inquiry; the user verifies the OTP.", "S-257"),
             feature("service_inquiries", "استعلامات", "Show the paid inquiries menu.", "S-443"),
             feature("finance_dashboard", "عملکرد مالی", "Show spending and budgets.", "S-436"),
             filled("budget_limit", "جزئیات بودجه", "Set a category's monthly budget limit.", "S-435"),

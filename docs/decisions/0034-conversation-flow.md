@@ -1,5 +1,9 @@
 # D-034: Every message is understood in the context of the conversation
 
+Issue #234 updates the historical credential-refusal rule below for named synthetic values on a
+visible mock form. Both agents use the ordinary fill command and retain the synthetic input in
+history. The user still performs final verification or submission.
+
 **Source:** the owner, 18–19 Nov 2026 (issues #185 to #188): "if i change my mind mid request … shouldnt
 there be a way that my message again goes through the orchestrator, it sees, even rewrites the users
 query based on the history, and then … chooses". The owner approved the plan and these choices on

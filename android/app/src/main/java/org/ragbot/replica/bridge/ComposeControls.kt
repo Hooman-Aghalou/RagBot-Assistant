@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
  * Reads and drives the real Compose screens through their semantics tree.
  * Called by Actions and Observer on the poller thread. Every read and action runs on the main
  * thread. click runs the control's own onClick and setText its own onValueChange, so all state and
- * validation stay the screen's. It never reads a password field's text.
+ * validation stay the screen's. Masked values are compared only inside the bridge.
  * The bindings to an app's real screens live here, so this file is what an app team replaces.
  */
 @RequiresApi(Build.VERSION_CODES.Q)
@@ -70,7 +70,7 @@ internal class ComposeControls : Controls {
     /** Reads a node into a [Control]. A password field's text is never read. */
     private fun describe(tag: String, config: SemanticsConfiguration): Control {
         val password = SemanticsProperties.Password in config
-        val edited = config.getOrNull(SemanticsProperties.EditableText)?.text
+        val edited = if (password) null else config.getOrNull(SemanticsProperties.EditableText)?.text
         val shown = config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ")
         return Control(
             tag,
@@ -118,12 +118,17 @@ internal class ComposeControls : Controls {
         Unit
     }
 
-    /** Runs the field's own onValueChange, and refuses a password field. */
+    /** Runs the field's own onValueChange after the action policy checks the field. */
     override fun setText(tag: String, text: String) = onMain {
         val config = checkNotNull(node(tag)) { "No control $tag" }.config
-        check(SemanticsProperties.Password !in config) { "Password field $tag" }
         config[SemanticsActions.SetText].action?.invoke(AnnotatedString(text))
         Unit
+    }
+
+    override fun matchesText(tag: String, text: String) = onMain {
+        val config = node(tag)?.config
+        config?.getOrNull(SemanticsProperties.InputText)?.text == text ||
+            config?.getOrNull(SemanticsProperties.EditableText)?.text == text
     }
 
     /** Goes through the same back dispatcher as the system Back button. */

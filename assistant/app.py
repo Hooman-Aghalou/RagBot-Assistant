@@ -71,12 +71,17 @@ def build_app(
         raise ValueError(f"ASSISTANT_AGENT must be one of {AGENTS}, not {agent!r}")
 
     def graph_for(session_id: str, stop: Event):
+        def observed() -> dict | None:
+            return commands.device(session_id).observation
+
         def screen() -> str:
-            seen = commands.device(session_id).observation
+            seen = observed()
             return seen["screen"] if seen else HOME
 
         bridge = BridgeLink(commands, session_id, stopped=stop.is_set)
-        return build_agent(Tools(chat, index, navigator, lookups, bridge, screen, stop.is_set), agent)
+        return build_agent(
+            Tools(chat, index, navigator, lookups, bridge, screen, stop.is_set, observed), agent
+        )
 
     def run_busy() -> bool:
         return tasks is not None and tasks.report.state == "running"

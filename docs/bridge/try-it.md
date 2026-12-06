@@ -4,6 +4,11 @@ This page starts the backend, opens the graph page and the viewer, and runs a ta
 node. Run everything on the server, from `/root/projects/assistant`, unless it says
 otherwise.
 
+On a mock card-transfer review, dictate the field name along with the value. For example, say
+«سی وی وی صفر یک دو», then «تاریخ انقضا را وارد کن، ماه هشت، سال هزار و چهارصد و هفت».
+Send each transcript from the existing draft. For a correction, say «سی وی وی را عوض کن، صفر یک نه».
+The review stays open for the user to verify and submit by touch.
+
 ## 1. Start the emulator
 
 Skip this if it is already running. Check with `adb devices`.

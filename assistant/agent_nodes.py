@@ -17,6 +17,7 @@ from langgraph.types import interrupt
 from assistant import replies
 from assistant.agent_state import AgentState, moved
 from assistant.conversation import Conversation, kept, line
+from assistant.form_entry import fill_current
 from assistant.intent import KNOWLEDGE, NOT_SURE, FeatureIndex, choose
 from assistant.lifecycle import AFTER_STOP, CANCEL, StoppableBridge, fast, wants_cancel
 from assistant.lookups import Candidate, FixtureLookups, LookupUnavailable, plain, source_of, typed
@@ -43,6 +44,7 @@ class Tools:
     bridge: Bridge
     screen: Callable[[], str]  # where the app is now
     stopped: Callable[[], bool] = lambda: False  # true once the user cancelled a running task
+    observed: Callable[[], dict | None] = lambda: None
 
 
 def plan_for(navigator: Navigator, start: str, feature: dict, values: dict | None = None) -> Plan:
@@ -61,6 +63,24 @@ class Nodes:
         self.tools = tools
         self.features = {item["intent"]: item for item in tools.navigator.features}
         self.conversation = Conversation(tools.chat, tools.lookups)
+
+    def fill_current(self, state: AgentState, text: str) -> dict | None:
+        """A named value for the current mock form, before treating the turn as a new task."""
+        if not self.tools.navigator.dialog_fields:
+            return None
+        seen = self.tools.observed()
+        if seen is None:
+            return None
+        return fill_current(
+            seen,
+            text,
+            chat=self.tools.chat,
+            navigator=self.tools.navigator,
+            lookups=self.tools.lookups,
+            bridge=self.tools.bridge,
+            stopped=self.tools.stopped,
+            previous=state["report"],
+        )
 
     def detect(self, text: str) -> dict:
         """The feature a request means, as understand finds it: TEI's closest, then the chooser."""
