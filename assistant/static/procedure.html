@@ -12,13 +12,13 @@
   <main class="studio-panel">
     <header>
       <p class="studio-label">استودیو دستیار صوتی های‌بانک</p>
-      <h1>دستیار صوتی با ضبط مرحله‌ای و سقف ۱۲ ثانیه</h1>
+      <h1>دستیار صوتی با ضبط مرحله‌ای و سقف ۶۰ ثانیه</h1>
       <p id="connection" class="subtitle" role="status">برای نمایش روند، پیوند همراه را از دستیار در برنامه باز کنید.</p>
     </header>
     <section class="mic-card" aria-label="وضعیت میکروفون">
       <div class="card-heading">
         <p id="mic"><span class="mic-dot"></span><span id="mic-label">میکروفون خاموش</span></p>
-        <span id="timer" dir="ltr">۰۰:۰۰ / ۰۰:۱۲</span>
+        <span id="timer" dir="ltr">۰۰:۰۰ / ۰۱:۰۰</span>
       </div>
       <div class="audio-track"><div id="audio-fill"></div></div>
     </section>
@@ -34,6 +34,7 @@
         <li data-phase="planning"><span>۴</span>آماده‌سازی</li>
         <li data-phase="waiting"><span>۵</span>منتظر پاسخ</li>
         <li data-phase="ready"><span>۶</span>بازبینی کاربر</li>
+        <li data-phase="completed"><span>۷</span>انجام شد</li>
       </ol>
     </section>
     <div class="conversation">
@@ -44,6 +45,7 @@
       <section class="message-card">
         <h2>پاسخ دستیار</h2>
         <p id="reply" dir="auto">هنوز پاسخی ثبت نشده است.</p>
+        <ul id="choices" aria-label="گزینه‌های پاسخ" hidden></ul>
       </section>
     </div>
     <section class="trace" aria-labelledby="trace-heading">

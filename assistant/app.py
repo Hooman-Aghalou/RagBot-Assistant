@@ -71,7 +71,7 @@ def build_app(
     if agent not in AGENTS:
         raise ValueError(f"ASSISTANT_AGENT must be one of {AGENTS}, not {agent!r}")
 
-    def graph_for(session_id: str, stop: Event, on_action: Callable[[str, str], None]):
+    def graph_for(session_id: str, stop: Event, on_action: Callable[[str, str, str], None]):
         def observed() -> dict | None:
             return commands.device(session_id).observation
 

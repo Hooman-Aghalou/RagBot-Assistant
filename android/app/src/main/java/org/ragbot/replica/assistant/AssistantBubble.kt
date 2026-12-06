@@ -1,6 +1,5 @@
 package org.ragbot.replica.assistant
 
-import android.os.SystemClock
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -8,7 +7,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
@@ -16,12 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -31,18 +24,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 internal val DockGreen = Color(0xFF103C29)
 internal val Mint = Color(0xFF8EE6BD)
@@ -52,20 +38,11 @@ internal val Amber = Color(0xFFFCD34D)
 internal fun VoiceOrb(
     voice: Dictation,
     waiting: Boolean,
-    enabled: Boolean,
-    start: () -> Unit,
-    toggle: () -> Unit,
+    elapsedMs: Long,
+    click: () -> Unit,
 ) {
     val recording = voice.phase == VoicePhase.Recording
-    var fraction by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(recording) {
-        while (recording) {
-            fraction = ((SystemClock.elapsedRealtime() - voice.startedAt) / RECORDING_LIMIT_MS.toFloat())
-                .coerceIn(0f, 1f)
-            delay(60)
-        }
-        fraction = 0f
-    }
+    val fraction = elapsedMs / RECORDING_LIMIT_MS.toFloat()
     val pulse by rememberInfiniteTransition(label = "orb").animateFloat(
         initialValue = .45f,
         targetValue = 1f,
@@ -73,7 +50,9 @@ internal fun VoiceOrb(
         label = "halo",
     )
     Canvas(
-        Modifier.size(60.dp).voiceTarget("assistant-bubble", "دستیار صوتی", enabled, voice, start, toggle)
+        Modifier.size(60.dp).testTag("assistant-bubble")
+            .clickable(role = Role.Button, onClick = click)
+            .semantics { contentDescription = "دستیار صوتی" }
     ) {
         val rim = if (waiting && !recording) Amber else Mint
         val radius = size.minDimension * .39f
@@ -106,14 +85,12 @@ internal fun VoiceOrb(
 }
 
 @Composable
-internal fun VoiceMic(voice: Dictation, enabled: Boolean, start: () -> Unit) {
+internal fun VoiceMic(voice: Dictation, enabled: Boolean, click: () -> Unit) {
     val listening = voice.phase == VoicePhase.Recording
     Canvas(
-        Modifier.size(40.dp).voiceTarget(
-            "assistant-mic", "میکروفون", enabled, voice, start, accessibleTap = {
-                if (listening) voice.stopRecording() else start()
-            }, tap = {},
-        )
+        Modifier.size(44.dp).testTag("assistant-mic")
+            .clickable(enabled = enabled, role = Role.Button, onClick = click)
+            .semantics { contentDescription = "میکروفون" }
     ) {
         val color = if (listening) Amber else if (enabled) Mint else Color(0xFF90A59A)
         val u = size.width / 40
@@ -123,49 +100,6 @@ internal fun VoiceMic(voice: Dictation, enabled: Boolean, start: () -> Unit) {
         drawLine(color, point(20, 26), point(20, 31), 2 * u, StrokeCap.Round)
         drawLine(color, point(17, 31), point(23, 31), 2 * u, StrokeCap.Round)
     }
-}
-
-@Composable
-private fun Modifier.voiceTarget(
-    tag: String,
-    label: String,
-    enabled: Boolean,
-    voice: Dictation,
-    start: () -> Unit,
-    tap: () -> Unit,
-    accessibleTap: () -> Unit = tap,
-): Modifier {
-    val currentStart by rememberUpdatedState(start)
-    val currentTap by rememberUpdatedState(tap)
-    return testTag(tag)
-        .semantics {
-            role = Role.Button
-            contentDescription = label
-            if (tag == "assistant-mic" && !enabled && voice.phase != VoicePhase.Recording) disabled()
-            onClick {
-                accessibleTap()
-                true
-            }
-        }
-        .pointerInput(voice) {
-            detectTapGestures(onPress = {
-                coroutineScope {
-                    var held = false
-                    val hold = launch {
-                        delay(150)
-                        held = true
-                        currentStart()
-                    }
-                    val released = tryAwaitRelease()
-                    hold.cancel()
-                    if (held) {
-                        if (released) voice.stopRecording() else voice.discard()
-                    } else if (released) {
-                        currentTap()
-                    }
-                }
-            })
-        }
 }
 
 @Composable

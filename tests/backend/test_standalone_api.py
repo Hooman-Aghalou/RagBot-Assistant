@@ -88,6 +88,7 @@ def test_standalone_advertises_only_the_supported_routes(api: httpx.Client) -> N
         ("GET", "/procedure/state"),
         ("POST", "/procedure/pair"),
         ("POST", "/procedure/voice"),
+        ("POST", "/procedure/verified"),
     }
     for method, path in EXPECTED:
         reply = api.request(
@@ -110,6 +111,7 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
     profile = read_json("replica.profile.json")
     bridges = {session: StandInApp(profile, CommandQueue(), DEVICE) for session in (owner, other)}
     idle = {"kind": "status", "task_state": "paused"}
+    review_commands: dict[str, str] = {}
 
     def request(method: str, path: str, session: str, status: int = 200, **kwargs) -> dict:
         path_template = path.replace(owner, "{session_id}").replace(other, "{session_id}")
@@ -144,6 +146,8 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
                 assert (command["session_id"], command["device_id"]) == (session, DEVICE)
                 if wait_for_command:
                     return command
+                if command["operation"] == "show_review":
+                    review_commands[session] = command["command_id"]
                 request("POST", "/results", session, json=bridges[session].run(command))
             state = history(session)
             if not state["busy"] and not wait_for_command:
@@ -173,6 +177,7 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
     assert api.get("/procedure/state", headers=device_headers(owner)).status_code == 422
     assert api.post("/procedure/voice", headers={"X-Procedure-Pair": owner_token}).status_code == 422
     assert viewer()["phase"] == "idle"
+    assert viewer()["limit_seconds"] == 60
     voice("recording")
     assert viewer()["phase"] == "recording"
     voice("discarded")
@@ -181,8 +186,16 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
     assert history()["messages"] == []
     assert [event["kind"] for event in viewer()["events"]] == ["recording", "discarded", "recording", "empty"]
     voice("recording")
-    voice("transcribing", elapsed_ms=1100)
-    assert viewer()["elapsed"] == 1.1 and viewer()["phase"] == "transcribing"
+    voice("transcribing", elapsed_ms=60_000)
+    assert viewer()["elapsed"] == 60 and viewer()["phase"] == "transcribing"
+    assert (
+        api.post(
+            "/procedure/voice",
+            headers=device_headers(owner),
+            json={"phase": "transcribing", "elapsed_ms": 60_001},
+        ).status_code
+        == 422
+    )
     voice("transcript", text=CARD)
 
     request("GET", "/history", owner, 422)
@@ -224,6 +237,7 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
     assert question["kind"] == "clarification"
     assert question["fields"] == ["card-transfer-source"]
     assert viewer()["phase"] == "waiting"
+    assert viewer()["choices"] == [option["label"] for option in question["options"]]
     option = {"question_id": question["question_id"], "ref": "card-transfer-source=card-1"}
     stale = option | {"question_id": "old"}
     assert request("POST", "/messages", owner, 409, json=message(owner, selection=stale)) == {
@@ -246,6 +260,7 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
     assert "****8880" in review["messages"][-1]["text"]
     trace = viewer()
     assert trace["phase"] == "ready"
+    assert trace["choices"] == []
     assert trace["events"] == sorted(trace["events"], key=lambda event: event["at"])
     assert [event["text"] for event in trace["events"] if event["kind"] == "transcript"] == [CARD]
     actions = [event for event in trace["events"] if event["kind"] == "action"]
@@ -264,14 +279,30 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
     }
     assert history(other) == other_pending
     assert history() == review
-    request("POST", f"/sessions/{owner}/cancel", owner)
-    cancelled = drive_turn()
-    assert cancelled["current"]["task_state"] == "cancelled"
-    assert bridges[owner].screen == "S-176"
+
+    def verified(session: str, review_command: str) -> int:
+        return api.post(
+            "/procedure/verified", headers={HEADER: session}, json={"review_command_id": review_command}
+        ).status_code
+
+    review_command = review_commands[owner]
+    assert verified(other, review_command) == 404
+    assert verified(owner, command["command_id"]) == 404  # successful navigation is not a review
+    assert resume(owner, seen=observation(1_000, "S-026")) == idle
+    assert viewer() == trace  # an observation that left the review is not completion
+    assert verified(owner, review_command) == 204
+    assert verified(owner, review_command) == 204
+    assert history()["current"]["task_state"] == "completed"
+    completed = viewer()
+    assert completed["phase"] == "completed"
+    assert [event["kind"] for event in completed["events"]].count("completed") == 1
     assert history(other) == other_pending
     request("POST", f"/sessions/{other}/cancel", other)
     assert drive_turn(other)["current"]["task_state"] == "cancelled"
-    assert history() == cancelled
+    assert viewer() == completed
+    request("POST", "/messages", owner, json=message(owner, message="تایید کن"))
+    assert drive_turn()["current"]["task_state"] == "created"
+    assert [event["kind"] for event in viewer()["events"]].count("completed") == 1
 
     print("PASS messages, history, resume, results and cancel on the standalone process")
     print("PASS invalid and stale inputs, session isolation, and review S-176 at 2,500,000 IRR")

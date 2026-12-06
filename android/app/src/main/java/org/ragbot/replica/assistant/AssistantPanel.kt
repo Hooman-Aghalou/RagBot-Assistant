@@ -4,29 +4,37 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +48,7 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -49,6 +58,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -111,13 +121,14 @@ internal fun AssistantOverlay(
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionPending = false
         voice.discard(
-            if (granted) "برای ضبط، دستیار را نگه دارید."
+            if (granted) "برای ضبط، روی دستیار بزنید."
             else "برای ضبط، دسترسی به میکروفون را فعال کنید."
         )
     }
 
     val history = state.history
-    LaunchedEffect(state.open) { if (state.open) refresh(state) }
+    val verifications by ReviewVerification.delivered.collectAsState()
+    LaunchedEffect(state.open, verifications) { if (state.open || verifications > 0) refresh(state) }
     LaunchedEffect(history.busy, state.sending) {
         while (state.history.busy || state.sending) {
             delay(POLL_MS)
@@ -168,14 +179,37 @@ internal fun AssistantOverlay(
         state.autoClosed = false
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val recording = voice.phase == VoicePhase.Recording
+    val canStop = recording || voice.phase == VoicePhase.Starting
+    val canStart = canRecord && voice.phase == null
+    val clickMic = { if (canStop) voice.stopRecording() else startRecording() }
+    val clickOrb = {
+        if (canStop || canStart) clickMic()
+        else if (!state.open) toggle()
+    }
+    var elapsedMs by remember { mutableLongStateOf(0) }
+    LaunchedEffect(voice.phase) {
+        while (voice.phase == VoicePhase.Recording) {
+            elapsedMs = (SystemClock.elapsedRealtime() - voice.startedAt).coerceIn(0, RECORDING_LIMIT_MS)
+            delay(100)
+        }
+        if (voice.phase != VoicePhase.Transcribing) elapsedMs = 0
+    }
+
+    val density = LocalDensity.current
+    val bottom = 10.dp + with(density) { state.homeBarHeight.toDp() }
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Surface(
-            modifier = Modifier.align(Alignment.BottomStart)
-                .padding(start = 12.dp, end = 12.dp, bottom = 38.dp)
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = bottom)
+                .widthIn(max = 480.dp)
                 .then(if (state.open) Modifier.fillMaxWidth() else Modifier)
+                .testTag("assistant-dock")
                 .onGloballyPositioned {
-                    if (state.open) state.covered =
-                        it.findRootCoordinates().size.height - it.boundsInRoot().top.toInt()
+                    if (state.open) {
+                        state.covered = it.findRootCoordinates().size.height - it.boundsInRoot().top.toInt()
+                        state.dockHeight = it.size.height + with(density) { 20.dp.roundToPx() }
+                    }
                 },
             shape = RoundedCornerShape(22.dp),
             color = if (state.open) DockGreen else Color.Transparent,
@@ -187,10 +221,10 @@ internal fun AssistantOverlay(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VoiceOrb(voice, history.questionId != null, canRecord, startRecording, toggle)
+                VoiceOrb(voice, history.questionId != null, elapsedMs, clickOrb)
                 if (state.open) {
                     VoiceCaption(
-                        state, voice, canRecord, startRecording, toggle,
+                        state, voice, elapsedMs, canStart || canStop, clickMic, toggle,
                         pair = {
                             val conversation = state.conversationId
                             scope.launch {
@@ -219,8 +253,9 @@ internal fun AssistantOverlay(
 private fun VoiceCaption(
     state: AssistantPanelState,
     voice: Dictation,
-    canRecord: Boolean,
-    startRecording: () -> Unit,
+    elapsedMs: Long,
+    micEnabled: Boolean,
+    clickMic: () -> Unit,
     minimize: () -> Unit,
     pair: () -> Unit,
     cancel: () -> Unit,
@@ -229,8 +264,9 @@ private fun VoiceCaption(
 ) {
     val history = state.history
     val phase = voice.phase
-    val idle = phase == null && !state.sending
-    var showOptions by remember(history.questionId) { mutableStateOf(false) }
+    val idle = phase == null && !history.busy && !state.sending
+    val message = state.pendingTranscript ?: history.lines.lastOrNull()?.text
+    val feedback = state.error ?: voice.status
     val status = when (phase) {
         VoicePhase.Starting -> "در حال آماده‌کردن میکروفون"
         VoicePhase.Recording -> "میکروفون روشن"
@@ -254,37 +290,65 @@ private fun VoiceCaption(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                state.error ?: voice.status ?: state.pendingTranscript
-                    ?: history.lines.lastOrNull()?.text
-                    ?: if (voice.ready) "برای صحبت، دستیار را نگه دارید." else "سرویس گفتار در دسترس نیست.",
+                message ?: feedback
+                    ?: if (voice.ready) "برای شروع و پایان ضبط، روی دستیار بزنید." else "سرویس گفتار در دسترس نیست.",
                 Modifier.weight(1f).testTag("assistant-caption").semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
-            VoiceMic(voice, canRecord, startRecording)
+            Text(
+                "${recordingTime(elapsedMs)} / ${recordingTime(RECORDING_LIMIT_MS)}",
+                Modifier.testTag("assistant-timer"),
+                style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                color = Mint,
+            )
+            VoiceMic(voice, micEnabled, clickMic)
         }
-        Row(Modifier.heightIn(min = 32.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (phase != null) {
-                DockButton("حذف ضبط", "assistant-voice-discard", { voice.discard("ضبط حذف شد.") })
-            } else {
-                if (history.options.isNotEmpty() && idle)
-                    DockButton("گزینه‌های پاسخ", "assistant-options", { showOptions = !showOptions })
-                if (history.canCancel && (!state.sending || history.busy))
-                    DockButton("لغو کار", "assistant-cancel", cancel)
-            }
+        if (message != null && feedback != null) {
+            Text(
+                feedback,
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = Mint,
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
-        if (showOptions && idle) {
-            Column(Modifier.heightIn(max = 125.dp).verticalScroll(rememberScrollState())) {
+        if (phase != null) {
+            DockButton("حذف ضبط", "assistant-voice-discard", { voice.discard("ضبط حذف شد.") })
+        } else if (history.canCancel && (history.busy ||
+                (!state.sending && history.options.none { it.ref == "cancel" }))
+        ) {
+            DockButton("لغو کار", "assistant-cancel", cancel)
+        }
+        if (history.options.isNotEmpty() && !history.busy) {
+            FlowRow(
+                Modifier.heightIn(max = 104.dp).verticalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 history.options.forEachIndexed { index, option ->
-                    TextButton({ select(option) }, Modifier.testTag("assistant-option-$index")) {
-                        Text(option.label, color = Mint)
+                    OutlinedButton(
+                        { select(option) }, Modifier.testTag("assistant-option-$index"), enabled = idle,
+                        border = BorderStroke(1.dp, Mint.copy(alpha = .4f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Mint),
+                    ) {
+                        Text(
+                            option.label,
+                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.ContentOrLtr),
+                        )
                     }
                 }
             }
         }
     }
 }
+
+private fun recordingTime(millis: Long): String {
+    val seconds = millis / 1000
+    val timestamp = (seconds / 60).toString().padStart(2, '0') + ":" +
+        (seconds % 60).toString().padStart(2, '0')
+    return timestamp.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
+}
+
 /** Sends the user's words, or an option of the pending question, noting where the app was. */
 private fun send(state: AssistantPanelState, text: String?, option: PanelOption?) {
     state.startScreen = AssistantClient.lastObservation()?.screen

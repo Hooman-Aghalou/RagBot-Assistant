@@ -1,6 +1,7 @@
 package org.ragbot.replica.bridge
 
 import android.Manifest
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -11,7 +12,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -26,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +36,6 @@ import org.ragbot.replica.MainActivity
 import org.ragbot.replica.assistant.AssistantOverlay
 import org.ragbot.replica.assistant.AssistantPanelState
 import org.ragbot.replica.assistant.PanelHistory
-import org.ragbot.replica.assistant.PanelLine
 import org.ragbot.replica.assistant.SpeechClient
 import org.ragbot.replica.assistant.speechOrigin
 
@@ -51,22 +53,22 @@ class AssistantDictationTest {
     }
 
     @Test
-    fun releasingAnEmptyRecordingAndCancellingSendNoTurn() = withPanel { stub, app ->
+    fun mouseClicksStartAndStopAndDiscardSendsNoTurn() = withPanel { stub, app ->
         ready(stub, app)
         val mic = ui.onNodeWithTag("assistant-mic")
-        mic.performTouchInput { down(center) }
+        mic.performMouseInput { click() }
         waitForRecording()
         Thread.sleep(800)
-        mic.performTouchInput { up() }
+        mic.performMouseInput { click() }
         waitForMicOff()
         assertFalse(AssistantPanelState.sending)
         assertEquals(null, AssistantPanelState.pendingTranscript)
 
         val uploads = stub.uploads.get()
         val orb = ui.onNodeWithTag("assistant-bubble")
-        orb.performTouchInput { down(center) }
+        orb.performMouseInput { click() }
         waitForRecording()
-        orb.performTouchInput { cancel() }
+        ui.onNodeWithTag("assistant-voice-discard").performMouseInput { click() }
         waitForMicOff()
         assertEquals(uploads, stub.uploads.get())
         assertFalse(AssistantPanelState.sending)
@@ -74,17 +76,18 @@ class AssistantDictationTest {
     }
 
     @Test
-    fun holdingTheOrbStopsAtTheRecordingLimitWithoutASecondTurnOnRelease() = withPanel { stub, app ->
+    fun theOrbStopsAtOneMinuteWithoutASecondClick() = withPanel { stub, app ->
         ready(stub, app)
         val orb = ui.onNodeWithTag("assistant-bubble")
-        orb.performTouchInput { down(center) }
+        orb.performMouseInput { click() }
         waitForRecording()
-        Thread.sleep(2_000)
+        val started = SystemClock.elapsedRealtime()
+        ui.onNodeWithTag("assistant-timer").assertTextContains("۰۱:۰۰", substring = true)
+        Thread.sleep(13_000)
         ui.onNodeWithTag("assistant-state").assertTextContains("میکروفون روشن")
-        waitForMicOff(timeout = 14_000)
-        val uploads = stub.uploads.get()
-        orb.performTouchInput { up() }
-        assertEquals(uploads, stub.uploads.get())
+        waitForMicOff(timeout = 55_000)
+        val duration = SystemClock.elapsedRealtime() - started
+        assertTrue("expected a one-minute capture, got ${duration}ms", duration in 57_000..66_000)
         assertFalse(AssistantPanelState.sending)
     }
 

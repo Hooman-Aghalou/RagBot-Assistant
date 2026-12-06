@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -44,6 +45,7 @@ import androidx.core.view.WindowCompat
 import java.lang.ref.WeakReference
 import org.ragbot.replica.assistant.AssistantOverlay
 import org.ragbot.replica.assistant.AssistantPanelState
+import org.ragbot.replica.assistant.ReviewVerification
 import org.ragbot.replica.bridge.BridgeConfig
 import org.ragbot.replica.bridge.BridgeState
 import org.ragbot.replica.bridge.CommandPoller
@@ -69,7 +71,9 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     // While the assistant's box is open, the app keeps above it, so a field the
                     // assistant asks about can scroll into view.
-                    val covered = if (AssistantPanelState.open && !AssistantPanelState.formDialog) AssistantPanelState.covered else 0
+                    val dockOpen = AssistantPanelState.open && !AssistantPanelState.formDialog
+                    val covered = if (dockOpen && AssistantPanelState.homeBarHeight == 0)
+                        AssistantPanelState.covered else 0
                     Box(Modifier.fillMaxSize().padding(bottom = with(LocalDensity.current) { covered.toDp() })) {
                         ReplicaApp()
                     }
@@ -323,7 +327,7 @@ fun ReplicaApp() {
                         .joinToString("\n")
                 }
     }
-    val bankActions = remember { BankActions { result, page -> finishBank(result, page) } }
+    val bankActions = remember { BankActions({ stack.last() }, ::finishBank) }
     fun unavailable(title: String) {
         notice = "$title در این پیش‌نمایش آماده نیست. در همین صفحه می‌مانید."
     }
@@ -396,6 +400,8 @@ fun ReplicaApp() {
     val homeVisible = entered && page == HomeDestinations.HOME
     SideEffect {
         BridgeState.screen = if (entered) page else HomeDestinations.FRONT
+        ReviewVerification.pageChanged(BridgeState.screen)
+        if (!homeVisible) AssistantPanelState.homeBarHeight = 0
         BridgeState.homeTab = tab.name
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         bars.isAppearanceLightStatusBars = !homeVisible
@@ -1506,9 +1512,14 @@ private fun HomeFrame(
                     )
                 }
             }
+            // The voice dock is between the viewport and this bar, where the banking controls stay.
+            if (AssistantPanelState.open && !AssistantPanelState.formDialog) {
+                val dockHeight = with(LocalDensity.current) { AssistantPanelState.dockHeight.toDp() }
+                Spacer(Modifier.height(dockHeight))
+            }
             Surface(
                 modifier =
-                    Modifier.background(
+                    Modifier.onSizeChanged { AssistantPanelState.homeBarHeight = it.height }.background(
                             Color.Black.copy(alpha = .04f),
                             RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
                         )

@@ -22,6 +22,8 @@ internal object AssistantPanelState {
     var startScreen by mutableStateOf<String?>(null) // the app's screen when the last message went out
     var autoClosed by mutableStateOf(false) // the box closed itself while the agent drove the app
     var covered by mutableIntStateOf(0) // how much of the window the open box covers, in pixels from the bottom
+    var dockHeight by mutableIntStateOf(0)
+    var homeBarHeight by mutableIntStateOf(0)
 }
 
 /** The task states in Persian, as the panel and its bubble show them. */

@@ -2,6 +2,7 @@ package org.ragbot.replica.bridge
 
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -17,6 +18,7 @@ import org.ragbot.replica.MainActivity
 import org.ragbot.replica.assistant.AssistantPanelState
 import org.ragbot.replica.assistant.PanelHistory
 import org.ragbot.replica.assistant.PanelLine
+import org.ragbot.replica.assistant.PanelOption
 
 /**
  * The voice dock opens from the support menu or the orb and minimizes back to the orb. The
@@ -70,9 +72,9 @@ class AssistantPanelTest {
         assertTrue("the panel stayed open", shown("assistant-panel"))
     }
 
-    /** A control's shown top and bottom, in pixels (clipped by the page), and its whole height. */
-    private fun place(tag: String): Triple<Float, Float, Int> {
-        var found = Triple(Float.NaN, Float.NaN, 0)
+    /** A control's clipped bounds in pixels and its full height. */
+    private fun place(tag: String): Pair<Rect, Int>? {
+        var found: Pair<Rect, Int>? = null
         app.onActivity { activity ->
             val root = composeRoot(activity.window.decorView) ?: return@onActivity
             generateSequence(listOf(root.semanticsOwner.rootSemanticsNode)) { level ->
@@ -80,15 +82,16 @@ class AssistantPanelTest {
                 }
                 .flatten()
                 .firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
-                ?.let { found = Triple(it.boundsInRoot.top, it.boundsInRoot.bottom, it.size.height) }
+                ?.let { found = it.boundsInRoot to it.size.height }
         }
         return found
     }
 
     /** True when the whole control shows, above the open box. */
     private fun shownAboveTheBox(tag: String): Boolean {
-        val (top, bottom, height) = place(tag)
-        return height > 0 && bottom - top >= height - 1 && bottom <= place("assistant-panel").first
+        val (bounds, height) = place(tag) ?: return false
+        val dock = place("assistant-panel")?.first ?: return false
+        return height > 0 && bounds.height >= height - 1 && bounds.bottom <= dock.top
     }
 
     private fun composeRoot(view: View): RootForTest? =
@@ -117,12 +120,27 @@ class AssistantPanelTest {
     }
 
     @Test
-    fun theBubbleIsAlwaysThereAndOpensAndClosesTheBox() {
+    fun theOrbOpensTheDockAndMinimizeClosesIt() {
         waitFor("assistant-bubble")
         rig.controls.click("assistant-bubble")
         waitFor("assistant-panel")
-        rig.controls.click("assistant-bubble")
+        rig.controls.click("assistant-minimize")
         waitFor("assistant-panel", present = false)
+    }
+
+    @Test
+    fun theCollapsedOrbAndTheOpenDockAreCenteredAboveTheHomeNavigation() {
+        rig.reach("S-026")
+        waitFor("control-QR")
+        fun centeredAboveNavigation(tag: String): Boolean {
+            val dock = place(tag)?.first ?: return false
+            val page = place("S-026")?.first ?: return false
+            val qr = place("control-QR")?.first ?: return false
+            return kotlin.math.abs(dock.center.x - page.center.x) <= 1f && dock.bottom <= qr.top
+        }
+        assertTrue(Actions(rig.controls).waitUntil { centeredAboveNavigation("assistant-bubble") })
+        onMain { AssistantPanelState.open = true }
+        assertTrue(Actions(rig.controls).waitUntil { centeredAboveNavigation("assistant-dock") })
     }
 
     @Test
@@ -144,11 +162,16 @@ class AssistantPanelTest {
         onMain {
             AssistantPanelState.history = PanelHistory(
                 questionId = "q1",
-                lines = listOf(PanelLine(false, "مبلغ چقدر است؟")),
+                lines = listOf(PanelLine(false, "کدام کارت؟")),
+                options = listOf(PanelOption("card-1", "کارت آزمایشی"), PanelOption("cancel", "لغو")),
             )
         }
         waitFor("assistant-caption")
+        assertEquals("کدام کارت؟", rig.controls.find("assistant-caption")?.text)
         waitFor("assistant-pair")
+        waitFor("assistant-option-0")
+        waitFor("assistant-option-1")
+        assertTrue(rig.controls.find("assistant-option-0")?.clickable == true)
         waitFor("assistant-voice-discard", present = false)
     }
 }

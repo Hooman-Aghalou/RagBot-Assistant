@@ -28,7 +28,7 @@ internal enum class VoicePhase {
     Transcribing,
 }
 
-internal const val RECORDING_LIMIT_MS = 12_000L
+internal const val RECORDING_LIMIT_MS = 60_000L
 
 internal class Dictation(
     private val context: Context,

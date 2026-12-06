@@ -48,6 +48,20 @@ internal object AssistantClient {
         call("POST", "/procedure/voice", body, conversationId)
     }
 
+    fun reportVerification(command: String): Boolean {
+        val body = """{"review_command_id":${ContractJson.quote(command)}}"""
+        return try {
+            call("POST", "/procedure/verified", body, timeout = 900)
+            true
+        } catch (error: HttpFailure) {
+            when (error.status) {
+                404 -> true // This review is no longer an open assistant task.
+                409 -> false // Command result arrived while the graph was finishing the review.
+                else -> throw error
+            }
+        }
+    }
+
     /** POST /assistant/v1/messages with the user's words, or the option the user picked. */
     fun send(conversationId: String, message: String?, option: PanelOption?, questionId: String?) {
         val seen = checkNotNull(lastObservation()) { "The bridge loop has not observed the app yet" }
@@ -121,17 +135,21 @@ internal object AssistantClient {
         )
     }
 
-    private fun call(method: String, path: String, body: String?, conversation: String? = null): String {
+    private fun call(
+        method: String,
+        path: String,
+        body: String?,
+        conversation: String? = null,
+        timeout: Int = if (conversation == null) TIMEOUT_MS else 900,
+    ): String {
         val connection = BridgeConfig.connection(path)
         try {
             connection.requestMethod = method
-            val timeout = if (conversation == null) TIMEOUT_MS else 900
             connection.connectTimeout = timeout
             connection.readTimeout = timeout
             if (conversation != null) connection.setRequestProperty("X-Procedure-Conversation", conversation)
             if (body != null) {
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(body.toByteArray()) }
             }

@@ -35,6 +35,7 @@ async function run() {
     );
     await voice({phase: 'recording'});
     await page.locator('[data-phase=recording][aria-current=step]').waitFor();
+    assert.match(await page.locator('#timer').innerText(), /۰۱:۰۰/);
     await page.waitForFunction(() => parseFloat(document.querySelector('#audio-fill').style.width) > 0);
     await voice({phase: 'discarded'});
     await page.locator('#events li').filter({hasText: 'ضبط کنار گذاشته شد'}).waitFor();
@@ -46,7 +47,7 @@ async function run() {
     assert.equal(await page.locator('#events time[datetime]').count(), 3);
     assert.deepEqual(writes, []);
     if (process.env.PROCEDURE_SCREENSHOT) await page.screenshot({path: process.env.PROCEDURE_SCREENSHOT});
-    console.log('PASS RTL Studio render, mic countdown, discarded recording, exact transcript, timestamps and pairing isolation');
+    console.log('PASS RTL Studio render, one-minute mic countdown, discarded recording, exact transcript, timestamps and pairing isolation');
   } finally {
     await browser.close();
     await api.dispose();

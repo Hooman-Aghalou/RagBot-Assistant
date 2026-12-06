@@ -8,6 +8,7 @@ const phases = {
   planning: "در حال آماده‌سازی در برنامه",
   waiting: "منتظر پاسخ شما",
   ready: "آماده بازبینی کاربر",
+  completed: "تأیید کاربر انجام شد",
 };
 const actions = {
   observe: "بررسی صفحه برنامه",
@@ -38,6 +39,7 @@ const labels = {
   planning: phases.planning,
   waiting: phases.waiting,
   ready: phases.ready,
+  completed: phases.completed,
 };
 const clock = new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const digits = new Intl.NumberFormat("fa-IR", { minimumIntegerDigits: 2 });
@@ -48,6 +50,8 @@ let lastEvents;
 let phase = "idle";
 let startedAt = 0;
 let stoppedAt = 0;
+let limit = 60;
+let lastChoices = "";
 
 function showPhase(value) {
   phase = value;
@@ -64,11 +68,27 @@ function showPhase(value) {
 
 function showTimer() {
   const age = phase === "recording" ? performance.now() - startedAt : stoppedAt;
-  const seconds = Math.max(0, Math.min(12, age / 1000));
-  byId("timer").textContent = `۰۰:${digits.format(Math.floor(seconds))} / ۰۰:۱۲`;
-  byId("audio-fill").style.width = `${seconds / 12 * 100}%`;
-  byId("audio-fill").classList.toggle("warn", seconds >= 10);
-  if (phase === "recording" && seconds >= 12) showPhase("idle");
+  const seconds = Math.max(0, Math.min(limit, age / 1000));
+  const clockValue = (value) => `${digits.format(Math.floor(value / 60))}:${digits.format(Math.floor(value % 60))}`;
+  byId("timer").textContent = `${clockValue(seconds)} / ${clockValue(limit)}`;
+  byId("audio-fill").style.width = `${seconds / limit * 100}%`;
+  byId("audio-fill").classList.toggle("warn", seconds >= limit - 5);
+  if (phase === "recording" && seconds >= limit) showPhase("idle");
+}
+
+function showChoices(labels) {
+  const serialized = JSON.stringify(labels);
+  if (serialized === lastChoices) return;
+  lastChoices = serialized;
+  const choices = byId("choices");
+  choices.hidden = labels.length === 0;
+  choices.replaceChildren(...labels.map((label) => {
+    const option = document.createElement("li");
+    const text = document.createElement("bdi");
+    text.textContent = label;
+    option.append(text);
+    return option;
+  }));
 }
 
 function showEvents(items) {
@@ -120,15 +140,18 @@ async function update() {
     });
     if (!response.ok) throw new Error(response.statusText);
     const state = await response.json();
+    limit = state.limit_seconds;
     startedAt = performance.now() - state.elapsed * 1000;
     stoppedAt = state.phase === "transcribing" ? state.elapsed * 1000 : 0;
     showPhase(state.phase);
     showEvents(state.events);
-    byId("connection").textContent = "همراه گفت‌وگوی اندروید · برای ضبط، دستیار را روی گوشی نگه دارید.";
+    showChoices(state.choices);
+    byId("connection").textContent = "همراه گفت‌وگوی اندروید · برای شروع و پایان ضبط، روی دستیار بزنید.";
   } catch {
     stoppedAt = 0;
     showPhase("idle");
     showEvents([]);
+    showChoices([]);
     byId("connection").textContent = "ارتباط با گفت‌وگوی اندروید برقرار نیست.";
   } finally {
     setTimeout(update, 350);

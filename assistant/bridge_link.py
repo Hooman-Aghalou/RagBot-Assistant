@@ -26,7 +26,7 @@ class BridgeLink:
         timeout: float = RESULT_TIMEOUT_SECONDS,
         *,
         stopped: Callable[[], bool] = bool,
-        on_action: Callable[[str, str], None] | None = None,
+        on_action: Callable[[str, str, str], None] | None = None,
     ) -> None:
         self.queue = queue
         self.session_id = session_id
@@ -42,10 +42,10 @@ class BridgeLink:
                 result = self.wait_for(command["command_id"])
             except Uncertain:
                 if self.on_action is not None:
-                    self.on_action(operation, "uncertain")
+                    self.on_action(operation, "uncertain", command["command_id"])
                 raise
             if self.on_action is not None:
-                self.on_action(operation, result["outcome"])
+                self.on_action(operation, result["outcome"], command["command_id"])
             if self.stopped() or result["outcome"] == "cancelled":
                 raise Cancelled("کاربر لغو کرد")
             if result["outcome"] == "rejected_expired":

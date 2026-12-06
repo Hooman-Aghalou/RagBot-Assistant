@@ -62,7 +62,7 @@ h1 { margin-top: 5px; font-size: 17px; font-weight: 800; color: white; }
 #audio-fill.warn { background: linear-gradient(90deg, #f59e0b, #ef4444); }
 
 .pipeline { background: #0004; }
-.pipeline-steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-top: 8px; }
+.pipeline-steps { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-top: 8px; }
 .pipeline-steps li { text-align: center; color: #a1aebf; font-size: 10px; font-weight: 600; line-height: 1.35; }
 .pipeline-steps li span {
   display: grid;
@@ -90,6 +90,25 @@ h1 { margin-top: 5px; font-size: 17px; font-weight: 800; color: white; }
 .conversation { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .message-card { background: #ffffff0d; overflow-wrap: anywhere; min-height: 75px; }
 .message-card p { margin-top: 4px; font-size: 13px; line-height: 1.55; max-height: 120px; overflow: auto; }
+#choices:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  max-height: 110px;
+  overflow: auto;
+}
+#choices li {
+  border: 1px solid #6ee7b74d;
+  border-radius: 9px;
+  background: #22c55e14;
+  color: #d1fae5;
+  padding: 4px 8px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
 
 .trace {
   flex: 1;
