@@ -29,7 +29,7 @@ from tools.stand_in_app import StandInApp
 
 API = "/assistant/v1"
 HEADER = "X-Assistant-Session"
-CONVERSATION = "synthetic-panel"
+CONVERSATION = str(uuid4())
 DEVICE = "synthetic-bridge"
 CARD = "۲۵۰ هزار تومان به رضا کارت به کارت کن"
 EXPECTED = {
@@ -81,7 +81,14 @@ def test_standalone_advertises_only_the_supported_routes(api: httpx.Client) -> N
         for route in create_standalone_app(PROFILE, SERVICES).routes
         for method in route.methods
         if route.path != "/openapi.json"
-    } == EXPECTED
+    } == EXPECTED | {
+        ("GET", "/procedure/"),
+        ("GET", "/procedure/studio.js"),
+        ("GET", "/procedure/studio.css"),
+        ("GET", "/procedure/state"),
+        ("POST", "/procedure/pair"),
+        ("POST", "/procedure/voice"),
+    }
     for method, path in EXPECTED:
         reply = api.request(
             method, path.replace("{session_id}", "absent"), json={} if method == "POST" else None
@@ -144,6 +151,40 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
             time.sleep(0.02)
         pytest.fail("The standalone turn did not reach its next command or finish")
 
+    def device_headers(session: str) -> dict:
+        return {HEADER: session, "X-Procedure-Conversation": CONVERSATION}
+
+    def voice(phase: str, **details) -> None:
+        reply = api.post("/procedure/voice", headers=device_headers(owner), json={"phase": phase} | details)
+        assert reply.status_code == 204
+
+    def pair(session: str) -> str:
+        return api.post("/procedure/pair", headers=device_headers(session)).raise_for_status().json()["token"]
+
+    owner_token = pair(owner)
+    other_token = pair(other)
+    assert owner_token != other_token
+
+    def viewer(token: str = owner_token) -> dict:
+        reply = api.get("/procedure/state", headers={"X-Procedure-Pair": token}).raise_for_status()
+        assert reply.headers["Cache-Control"] == "no-store"
+        return reply.json()
+
+    assert api.get("/procedure/state", headers=device_headers(owner)).status_code == 422
+    assert api.post("/procedure/voice", headers={"X-Procedure-Pair": owner_token}).status_code == 422
+    assert viewer()["phase"] == "idle"
+    voice("recording")
+    assert viewer()["phase"] == "recording"
+    voice("discarded")
+    voice("recording")
+    voice("empty")
+    assert history()["messages"] == []
+    assert [event["kind"] for event in viewer()["events"]] == ["recording", "discarded", "recording", "empty"]
+    voice("recording")
+    voice("transcribing", elapsed_ms=1100)
+    assert viewer()["elapsed"] == 1.1 and viewer()["phase"] == "transcribing"
+    voice("transcript", text=CARD)
+
     request("GET", "/history", owner, 422)
     request("POST", "/messages", owner, 422, json={})
     request("POST", "/results", owner, 422, json={})
@@ -182,6 +223,7 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
     question = pending["current"]
     assert question["kind"] == "clarification"
     assert question["fields"] == ["card-transfer-source"]
+    assert viewer()["phase"] == "waiting"
     option = {"question_id": question["question_id"], "ref": "card-transfer-source=card-1"}
     stale = option | {"question_id": "old"}
     assert request("POST", "/messages", owner, 409, json=message(owner, selection=stale)) == {
@@ -202,12 +244,21 @@ def test_http_turns_and_bridge_results_stay_in_their_session(api: httpx.Client) 
     assert "2,500,000" in review["messages"][-1]["text"]
     assert "****3566" in review["messages"][-1]["text"]
     assert "****8880" in review["messages"][-1]["text"]
+    trace = viewer()
+    assert trace["phase"] == "ready"
+    assert trace["events"] == sorted(trace["events"], key=lambda event: event["at"])
+    assert [event["text"] for event in trace["events"] if event["kind"] == "transcript"] == [CARD]
+    actions = [event for event in trace["events"] if event["kind"] == "action"]
+    assert actions[-1]["operation"] == "show_review" and actions[-1]["outcome"] == "succeeded"
+    assert viewer(other_token)["events"] == []
 
     assert resume(other) == idle
     request("POST", "/messages", other, json=message(other, message=CARD))
     other_pending = drive_turn(other)
     assert other_pending["current"]["kind"] == "clarification"
     assert other_pending["current"]["question_id"] != question["question_id"]
+    assert viewer() == trace
+    assert viewer(other_token)["phase"] == "waiting"
     assert request("POST", "/messages", other, 409, json=message(other, selection=option)) == {
         "detail": "stale_question"
     }

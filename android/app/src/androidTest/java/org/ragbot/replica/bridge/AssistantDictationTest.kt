@@ -5,17 +5,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -30,7 +26,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,82 +42,72 @@ class AssistantDictationTest {
     @get:Rule val ui = createEmptyComposeRule()
 
     @Test
-    fun readinessRecoversWhileTheDraftKeepsFocus() = withPanel { stub, _ ->
-        val text = ui.onNodeWithTag("assistant-text")
+    fun readinessRecoversAndStartsWithTheMicrophoneOff() = withPanel { stub, _ ->
         ui.onNodeWithTag("assistant-mic").assertIsNotEnabled()
-        text.performClick().performTextReplacement("پیش‌نویس")
         stub.healthy = true
         waitForMic(true, 35_000)
-        text.assertIsFocused().assertTextContains("پیش‌نویس")
-        ui.runOnIdle {
-            AssistantPanelState.history = PanelHistory(
-                lines = List(40) { PanelLine(it % 2 == 0, "پیام آزمایشی $it") },
-            )
-        }
-        ui.onNodeWithTag("assistant-messages").performScrollToIndex(2)
-        val olderMessage = ui.onNodeWithText("پیام آزمایشی 2")
-        stub.healthy = false
-        waitForMic(false, 35_000)
-        text.assertIsFocused().assertTextContains("پیش‌نویس")
-        olderMessage.assertIsDisplayed()
-        stub.healthy = true
-        waitForMic(true, 35_000)
-        text.assertIsFocused().assertTextContains("پیش‌نویس")
-        olderMessage.assertIsDisplayed()
+        ui.onNodeWithTag("assistant-state").assertTextContains("میکروفون خاموش")
+        assertEquals(0, stub.uploads.get())
     }
 
     @Test
-    fun recordingAppendsToTheLiveDraftAndClosingDiscardsALateResult() = withPanel { stub, app ->
+    fun releasingAnEmptyRecordingAndCancellingSendNoTurn() = withPanel { stub, app ->
+        ready(stub, app)
+        val mic = ui.onNodeWithTag("assistant-mic")
+        mic.performTouchInput { down(center) }
+        waitForRecording()
+        Thread.sleep(800)
+        mic.performTouchInput { up() }
+        waitForMicOff()
+        assertFalse(AssistantPanelState.sending)
+        assertEquals(null, AssistantPanelState.pendingTranscript)
+
+        val uploads = stub.uploads.get()
+        val orb = ui.onNodeWithTag("assistant-bubble")
+        orb.performTouchInput { down(center) }
+        waitForRecording()
+        orb.performTouchInput { cancel() }
+        waitForMicOff()
+        assertEquals(uploads, stub.uploads.get())
+        assertFalse(AssistantPanelState.sending)
+        assertEquals(null, AssistantPanelState.pendingTranscript)
+    }
+
+    @Test
+    fun holdingTheOrbStopsAtTheRecordingLimitWithoutASecondTurnOnRelease() = withPanel { stub, app ->
+        ready(stub, app)
+        val orb = ui.onNodeWithTag("assistant-bubble")
+        orb.performTouchInput { down(center) }
+        waitForRecording()
+        Thread.sleep(2_000)
+        ui.onNodeWithTag("assistant-state").assertTextContains("میکروفون روشن")
+        waitForMicOff(timeout = 14_000)
+        val uploads = stub.uploads.get()
+        orb.performTouchInput { up() }
+        assertEquals(uploads, stub.uploads.get())
+        assertFalse(AssistantPanelState.sending)
+    }
+
+    private fun ready(stub: SpeechStub, app: ActivityScenario<MainActivity>) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.uiAutomation.grantRuntimePermission(
             instrumentation.targetContext.packageName,
             Manifest.permission.RECORD_AUDIO,
         )
         stub.healthy = true
-        // Restart visibility so the first real health request sees the ready provider.
         app.moveToState(Lifecycle.State.CREATED).moveToState(Lifecycle.State.RESUMED)
         waitForMic(true)
-        val text = ui.onNodeWithTag("assistant-text")
-        ui.runOnIdle { AssistantPanelState.history = PanelHistory(taskState = "ready_for_user") }
-        ui.onNodeWithTag("assistant-cancel").assertIsDisplayed()
-        text.performClick().performTextReplacement("برای")
-        startAndStop()
-        ui.waitUntil(5_000) { stub.uploads.get() == 1 }
-        ui.onNodeWithTag("assistant-cancel").assertDoesNotExist()
-        text.performTextReplacement("لطفاً برای")
-        stub.transcript = "سی وی وی ۰۱۲ و تاریخ انقضا ۰۸/۱۴۰۷"
-        stub.releaseReplies = true
-        val expected = "لطفاً برای ${stub.transcript}"
-        ui.waitUntil(5_000) { AssistantPanelState.draft == expected }
-        text.assertIsFocused().assertTextContains(expected)
-        ui.onNodeWithTag("assistant-cancel").assertIsDisplayed()
-        assertTrue("the provider received an M4A file field", stub.validUpload)
-        assertFalse("the assistant was not asked to send", AssistantPanelState.sending)
-
-        stub.releaseReplies = false
-        startAndStop()
-        ui.waitUntil(5_000) { stub.uploads.get() == 2 }
-        ui.onNodeWithTag("assistant-minimize").performClick()
-        stub.releaseReplies = true
-        ui.waitUntil(5_000) { stub.replies.get() == 2 }
-        ui.onNodeWithTag("assistant-bubble").performClick()
-        ui.onNodeWithTag("assistant-text").assertTextContains(expected)
-        assertEquals(2, stub.uploads.get())
-        ui.waitUntil(5_000) {
-            instrumentation.targetContext.cacheDir.listFiles().orEmpty().none {
-                it.name.startsWith("dictation-")
-            }
-        }
     }
 
-    private fun startAndStop() {
-        ui.onNodeWithTag("assistant-mic").performClick()
-        ui.waitUntil(5_000) {
-            ui.onAllNodes(hasTestTag("assistant-voice-stop")).fetchSemanticsNodes().isNotEmpty()
+    private fun waitForRecording() = waitForState("میکروفون روشن")
+    private fun waitForMicOff(timeout: Long = 5_000) = waitForState("میکروفون خاموش", timeout)
+
+    private fun waitForState(text: String, timeout: Long = 5_000) {
+        ui.waitUntil(timeout) {
+            ui.onAllNodes(hasTestTag("assistant-state") and androidx.compose.ui.test.hasText(text, substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
         }
-        ui.onNodeWithTag("assistant-cancel").assertDoesNotExist()
-        Thread.sleep(1_000) // Let the emulator's microphone deliver AAC samples before stopping.
-        ui.onNodeWithTag("assistant-voice-stop").performClick()
+        ui.onNodeWithTag("assistant-state").assertIsDisplayed()
     }
 
     private fun waitForMic(enabled: Boolean, timeout: Long = 5_000) =
@@ -140,7 +125,7 @@ class AssistantDictationTest {
                     AssistantPanelState.available = true
                     AssistantPanelState.open = true
                     AssistantPanelState.history = PanelHistory()
-                    AssistantPanelState.draft = ""
+                    AssistantPanelState.pendingTranscript = null
                     activity.setContent {
                         CompositionLocalProvider(
                             LocalLayoutDirection provides LayoutDirection.Rtl
@@ -154,7 +139,7 @@ class AssistantDictationTest {
                 } finally {
                     app.onActivity {
                         AssistantPanelState.open = false
-                        AssistantPanelState.draft = ""
+                        AssistantPanelState.pendingTranscript = null
                     }
                 }
             }
@@ -167,11 +152,7 @@ private class SpeechStub : Closeable {
     private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
     val port = server.localPort
     val uploads = AtomicInteger()
-    val replies = AtomicInteger()
     @Volatile var healthy = false
-    @Volatile var releaseReplies = false
-    @Volatile var validUpload = false
-    @Volatile var transcript = "رضا"
 
     private val worker =
         thread(name = "speech-test-stub") {
@@ -191,21 +172,11 @@ private class SpeechStub : Closeable {
                                     .substringAfter(':')
                                     .trim()
                                     .toInt()
-                            val bytes = ByteArray(size)
-                            java.io.DataInputStream(input).readFully(bytes)
-                            val multipart = bytes.toString(Charsets.ISO_8859_1)
-                            validUpload =
-                                "name=\"file\"; filename=\"dictation.m4a\"" in multipart &&
-                                    "Content-Type: audio/mp4" in multipart &&
-                                    "ftyp" in multipart &&
-                                    "keep_files" !in multipart &&
-                                    headers.none { it.startsWith("X-Assistant-", true) }
+                            java.io.DataInputStream(input).readFully(ByteArray(size))
                             uploads.incrementAndGet()
-                            while (!releaseReplies && !server.isClosed) Thread.sleep(20)
-                            replies.incrementAndGet()
                         }
                         val reply =
-                            if (upload) """{"text":"$transcript"}"""
+                            if (upload) """{"text":""}"""
                             else """{"status":"ok","model_loaded":$healthy}"""
                         val bytes = reply.toByteArray()
                         socket.getOutputStream().apply {

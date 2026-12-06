@@ -2,6 +2,7 @@ package org.ragbot.replica.assistant
 
 import java.io.IOException
 import java.util.UUID
+import org.ragbot.replica.BuildConfig
 import org.ragbot.replica.Json
 import org.ragbot.replica.MockDataError
 import org.ragbot.replica.bridge.BridgeConfig
@@ -18,10 +19,7 @@ internal data class PanelLine(val fromUser: Boolean, val text: String)
 
 internal data class PanelOption(val ref: String, val label: String)
 
-/** One of the agent's steps: its Persian thought, the action it took, and that action's short result. */
-internal data class PanelStep(val thought: String, val action: String, val result: String)
-
-/** What the panel shows: the messages, the pending question or the task, and the run's progress. */
+/** The lines and the current question or task, as needed by the voice dock. */
 internal data class PanelHistory(
     val busy: Boolean = false,
     val lines: List<PanelLine> = emptyList(),
@@ -29,8 +27,6 @@ internal data class PanelHistory(
     val options: List<PanelOption> = emptyList(),
     val fields: List<String> = emptyList(), // the form fields the question asks, on the screen behind
     val taskState: String? = null,
-    val steps: List<String> = emptyList(),
-    val agentSteps: List<PanelStep> = emptyList(),
 ) {
     /** The state to show: a pending question means the task waits for the user. */
     val shownState
@@ -41,6 +37,17 @@ internal data class PanelHistory(
 }
 
 internal object AssistantClient {
+    fun procedureLink(conversationId: String): String {
+        val result = call("POST", "/procedure/pair", "{}", conversationId)
+        val token = Json.parse("pair", result).str("token")
+        return "${BuildConfig.BRIDGE_BACKEND.trimEnd('/')}/procedure/#pair=$token"
+    }
+
+    fun reportVoice(conversationId: String, phase: String, text: String, elapsed: Long) {
+        val body = """{"phase":"$phase","text":${ContractJson.quote(text)},"elapsed_ms":$elapsed}"""
+        call("POST", "/procedure/voice", body, conversationId)
+    }
+
     /** POST /assistant/v1/messages with the user's words, or the option the user picked. */
     fun send(conversationId: String, message: String?, option: PanelOption?, questionId: String?) {
         val seen = checkNotNull(lastObservation()) { "The bridge loop has not observed the app yet" }
@@ -97,7 +104,7 @@ internal object AssistantClient {
             .joinToString(",", "{", "}")
     }
 
-    /** Reads the history reply: messages, the current question or task state, and the steps. */
+    /** Reads the history reply for the caption, including any question and its options. */
     fun parseHistory(reply: String): PanelHistory {
         val root = Json.parse("history", reply)
         val current = root["current"]
@@ -111,26 +118,24 @@ internal object AssistantClient {
                 else emptyList(),
             fields = if (question && current.has("fields")) current.strings("fields") else emptyList(),
             taskState = if (!current.isNull && current.has("task_state")) current.str("task_state") else null,
-            steps = root.list("steps") { "${it.str("operation")} → ${it.str("screen")}: ${it.str("outcome")}" },
-            agentSteps =
-                if (root.has("agent_steps"))
-                    root.list("agent_steps") { PanelStep(it.str("thought"), it.str("action"), it.str("result")) }
-                else emptyList(),
         )
     }
 
-    /** One HTTP call; any answer but 200 is an IOException naming the backend's reason. */
-    private fun call(method: String, path: String, body: String?): String {
+    private fun call(method: String, path: String, body: String?, conversation: String? = null): String {
         val connection = BridgeConfig.connection(path)
         try {
             connection.requestMethod = method
-            connection.connectTimeout = TIMEOUT_MS
-            connection.readTimeout = TIMEOUT_MS
+            val timeout = if (conversation == null) TIMEOUT_MS else 900
+            connection.connectTimeout = timeout
+            connection.readTimeout = timeout
+            if (conversation != null) connection.setRequestProperty("X-Procedure-Conversation", conversation)
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(body.toByteArray()) }
             }
+            if (connection.responseCode == 204) return ""
             if (connection.responseCode != 200) {
                 val reason = connection.errorStream?.use { it.readBytes().decodeToString() }.orEmpty()
                 throw HttpFailure(connection.responseCode, reason)

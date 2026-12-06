@@ -1,48 +1,47 @@
 # The assistant panel
 
-The panel is where the user talks to the agent ([the agent](agent.md)) from inside the app. It is
-plan §8's "Chatbot and assistant UI": open, minimize, reopen, cancel, clarification choices and
-progress. Built in #144 for the replica. **In production the bank's team builds the same panel in
-their app** ([the handover](../app-team-handover.md#deliverable-5-the-assistant-panel)), the way they
-build the four bridge operations; the backend side is ours and stays as it is.
+The Android replica uses a voice dock for requests, answers and corrections. The
+[agent](agent.md) still prepares tasks through the bridge in the replica's own window. The
+user's tap on the banking app's final verification control is the only way to authorize a
+mock transaction.
 
-Nothing is stored: a conversation lives in the backend's memory and in the app's memory, and is
-gone when either restarts. There are no RAG answers yet: a knowledge question gets the fixed
-message (P6-06).
-
-## What the user sees
+## Android voice dock
 
 | Control | What it does |
 |---|---|
-| The floating **دستیار** bubble | Always on screen while the bridge loop is on (a debug build with the flag file). Drag it anywhere; tap it to open or close the small chat box. While the box is open the bubble stays above it. It shows the task state («منتظر پاسخ شما», «آماده بازبینی شما»…). |
-| **دستیار** in the support menu, beside **چت بات** | Also opens the chat box. The chatbot entry stays the chatbot. |
-| The text box and **ارسال** | Sends a request, an answer or a correction. |
-| An option button | Answers the pending question with that option: a card, an account, a choice's label, or «لغو». The options scroll with the messages, right under the question, so a long list never hides the question or the text box. A masked number such as ****3566 reads left to right. |
-| The state line | The task state in Persian («منتظر پاسخ شما», «در حال آماده‌سازی در برنامه», «آماده بازبینی شما»…). While the agent works it says «در حال انجام…» and, after a run, lists each command, its screen and how it ended. |
-| **کوچک کردن** (minimize) | Closes the chat box. The conversation and any pending question stay; the agent keeps working while the app is open. Opening the box again reloads the conversation from the backend. |
-| Stepping aside | Once the agent moves the app to another screen, the chat box closes by itself so the app can be seen, and opens again when the agent is done (a question, the review, or a failure). |
-| The asked field in view | While the box is open, the app keeps to the part of the screen above it, so nothing on a page is out of reach. When a question arrives, the page scrolls so the first field it asks sits at the top of that part (#159). The question names its fields (`fields` in the clarification); a page without them, or a choice made on a menu, is left as it is. |
-| **لغو کار** (cancel task) | A separate, red control, shown only while the task can be cancelled. It closes the chat box at once, and stops a running task before its next command, or cancels a question, a review or a pause. A command already sent is never undone; the app stays where it is. |
+| Assistant orb | Tap to open or close the dock. Hold to record and release to send one transcribed turn. On the first use grant microphone permission, then hold again. |
+| **میکروفون** | Hold to record from the dock. Capture ends after 12 seconds even if the user continues holding. The microphone stays off during transcription and while the assistant waits for an answer. |
+| Caption | Shows the transcript as the turn starts, then the current reply or question. The dock steps aside when the agent drives to another screen and reopens when it is done. |
+| **گزینه‌های پاسخ** | Opens the available replies to a pending question. |
+| **حذف ضبط** | Discards the active recording or pending transcription. A discarded or empty clip sends no turn. |
+| **لغو کار** | Cancels the active task separately from the recording. A command already sent stays applied. |
+| **همراه مرورگر** | Copies a link for this conversation's browser viewer. |
 
-The panel never confirms, submits or pays. The agent stops on the app's review; only the user's
-own tap on the app's confirm goes further.
+The support menu still opens the assistant beside the chatbot. The dock uses the app's own
+window and leaves room above it for the banking controls. When a question names a field,
+the app brings it into view above the dock.
 
-## Why it is built this way
+## Procedure Studio
 
-The executor reads and taps the screen through the semantics tree of the app's **top window**, and
-treats any second window as an open dialog (`modal`). So the panel:
+Start the demos with their existing commands.
 
-- **sits inside the app's own window**, over the screen, never in a dialog, a popup or a bottom
-  sheet window, so the executor still sees and taps the screen behind it;
-- **catches no Back press**, because the executor itself presses Back to move between pages;
-- **shows no spinner**: an indeterminate progress indicator reads as `loading`, which the executor
-  waits out;
-- uses tags that start with `assistant-`, which no profile edge or field uses, so the executor never
-  taps the panel;
-- takes at most 45% of the screen when open, and only the bubble's own small size when closed.
+```bash
+./local/demo/start.sh web && ./local/demo/start.sh replica
+```
 
-`AssistantPanelTest` proves the first three on the emulator: with the panel open, the observation has
-no dialog and no loading, and the executor reaches the card-transfer review behind it.
+Open the assistant in the replica, tap **همراه مرورگر**, and paste the copied link into the
+desktop browser on the machine running the replica backend. The link opens the Persian
+RTL Studio on the replica's port. For Android emulator audio, the existing
+`DEMO_ENABLE_HOST_MIC=1` option enables the host microphone.
+
+The Studio shows the microphone and its 12-second window, the current phase, the latest
+transcript and reply, and the timestamped outcomes reported by the replica bridge. The
+Android link pairs the viewer to one session and conversation with a read-only token.
+The token does not carry the Android session ID or grant any of the mobile API's writes.
+The link and the 200 most recent events live in backend memory. A backend restart
+invalidates the link. Copy a new link to follow a new Android conversation.
+
+![Procedure Studio following a notifications request from the Android replica](procedure-studio.png)
 
 ## The calls
 
@@ -63,15 +62,10 @@ observation, and its version must stay the loop's own. The panel takes it from
 The graph page's chat box, every panel conversation and a graph-page Run share one device, so only
 one of them runs at a time (`agent_chat.Chats.busy`).
 
-## Try it
+## Rehearsal
 
-Follow [try it](try-it.md) to step 6, then on the replica tap the **دستیار** bubble and write
-«شصت هزار تومن بزن برا رضا». Pick a card from the options: the box steps aside while the replica
-moves to the form and comes back on the review. Then write «نه، مبلغ رو ۳۰۰ هزار تومن کن» for a
-fresh review, or tap **لغو کار**. Typing Persian in the browser viewer works with your own keyboard
-([the viewer](../runbook/replica-development.md#desktop-viewer-and-stopping-the-simulation)).
-
-Checked on 14 Nov 2026 on the emulator against the live backend, Gemma and TEI: the question came
-with the 7 cards and «لغو»; minimize and reopen kept it; the option prepared review S-176 while the
-panel was minimized; the correction prepared a second review with 3,000,000 rials; cancel ended
-the task.
+Use synthetic mock values. Bring a mock card transfer to review, then hold the orb to
+dictate a leading-zero code, an expiry and a correction in separate turns. Check each
+transcript in the Studio before comparing the value visible in the app. A successful
+form-entry event means the bridge reported success. Final verification remains in the
+replica, where the user can choose whether to continue.

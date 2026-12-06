@@ -45,31 +45,14 @@ class AssistantClientTest {
     }
 
     @Test
-    fun aHistoryAtTheReviewGivesTheStateAndTheSteps() {
+    fun aHistoryAtTheReviewGivesTheState() {
         val reply =
             """{"conversation_id":"c1","busy":false,"messages":[],"current":{"kind":"status",""" +
                 """"task_state":"ready_for_user"},"steps":[{"operation":"navigate","screen":"S-174",""" +
                 """"outcome":"succeeded"}]}"""
         val history = AssistantClient.parseHistory(reply)
         assertEquals("ready_for_user", history.taskState)
-        assertEquals(listOf("navigate → S-174: succeeded"), history.steps)
         assertTrue(history.options.isEmpty())
-    }
-
-    @Test
-    fun aHistoryGivesTheAgentsStepsInOrder() {
-        val reply =
-            """{"conversation_id":"c1","busy":true,"messages":[],"current":null,"steps":[],"agent_steps":[""" +
-                """{"thought":"کارت به کارت است.","action":"feature_requirements","result":"{}"},""" +
-                """{"thought":"مبدا را می‌پرسم.","action":"ask_user","result":""}]}"""
-        val history = AssistantClient.parseHistory(reply)
-        assertEquals(
-            listOf(
-                PanelStep("کارت به کارت است.", "feature_requirements", "{}"),
-                PanelStep("مبدا را می‌پرسم.", "ask_user", ""),
-            ),
-            history.agentSteps,
-        )
     }
 
     @Test

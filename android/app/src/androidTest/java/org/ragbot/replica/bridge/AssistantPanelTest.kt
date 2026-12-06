@@ -17,11 +17,9 @@ import org.ragbot.replica.MainActivity
 import org.ragbot.replica.assistant.AssistantPanelState
 import org.ragbot.replica.assistant.PanelHistory
 import org.ragbot.replica.assistant.PanelLine
-import org.ragbot.replica.assistant.PanelStep
 
 /**
- * The assistant panel never stands between the executor and the screen, opens from the support
- * menu beside the chatbot or from its floating bubble, and minimizes back to the bubble. Like the bridge journeys, the
+ * The voice dock opens from the support menu or the orb and minimizes back to the orb. The
  * app runs on its own frame clock, and every tap goes through the executor's own controls.
  */
 @RunWith(AndroidJUnit4::class)
@@ -105,7 +103,6 @@ class AssistantPanelTest {
         onMain { AssistantPanelState.open = true }
         waitFor("assistant-panel")
         Thread.sleep(1_000) // opening reloads the conversation; the question comes after that
-        assertFalse("the amount starts hidden by the box", shownAboveTheBox("card-transfer-amount"))
         onMain { AssistantPanelState.history = PanelHistory(questionId = "q1", fields = listOf("card-transfer-amount")) }
         val shown = Actions(rig.controls).waitUntil { shownAboveTheBox("card-transfer-amount") }
         assertTrue("the whole amount field shows above the box", shown)
@@ -140,27 +137,18 @@ class AssistantPanelTest {
     }
 
     @Test
-    fun theAgentsStepsOpenUnderTheMessages() {
-        val steps =
-            listOf(
-                PanelStep("کارت به کارت است.", "feature_requirements", "{\"feature\": \"کارت به کارت\"}"),
-                PanelStep("مبدا را می‌پرسم.", "ask_user", ""),
-            )
-        onMain {
-            AssistantPanelState.stepsOpen = false
-            AssistantPanelState.open = true
-        }
+    fun theCaptionShowsTheCurrentQuestionWithoutOpeningTheMic() {
+        onMain { AssistantPanelState.open = true }
         waitFor("assistant-panel")
-        Thread.sleep(1_000) // opening reloads the conversation; the steps come after that
+        Thread.sleep(1_000)
         onMain {
-            AssistantPanelState.history =
-                PanelHistory(lines = listOf(PanelLine(true, "کارت به کارت")), agentSteps = steps)
+            AssistantPanelState.history = PanelHistory(
+                questionId = "q1",
+                lines = listOf(PanelLine(false, "مبلغ چقدر است؟")),
+            )
         }
-        waitFor("assistant-agent-steps")
-        assertFalse("closed until asked", shown("assistant-agent-step-0"))
-        rig.controls.click("assistant-agent-steps")
-        waitFor("assistant-agent-step-1")
-        rig.controls.click("assistant-agent-steps")
-        waitFor("assistant-agent-step-0", present = false)
+        waitFor("assistant-caption")
+        waitFor("assistant-pair")
+        waitFor("assistant-voice-discard", present = false)
     }
 }

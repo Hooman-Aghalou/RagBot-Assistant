@@ -1,0 +1,143 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const phases = {
+  idle: "آماده",
+  recording: "در حال ضبط صدا",
+  transcribing: "در حال تبدیل صدا به متن",
+  planning: "در حال آماده‌سازی در برنامه",
+  waiting: "منتظر پاسخ شما",
+  ready: "آماده بازبینی کاربر",
+};
+const actions = {
+  observe: "بررسی صفحه برنامه",
+  navigate: "رفتن به صفحه مربوط",
+  fill_form: "وارد کردن مقادیر فرم",
+  show_review: "نمایش صفحه بازبینی",
+};
+const outcomes = {
+  succeeded: "انجام شد",
+  blocked: "به اطلاعات بیشتری نیاز دارد",
+  failed: "انجام نشد",
+  uncertain: "نتیجه مشخص نیست",
+  rejected_stale: "صفحه تغییر کرد و فرمان اجرا نشد",
+  rejected_expired: "مهلت فرمان تمام شد",
+  rejected_policy: "برنامه اجازه اجرای فرمان را نداد",
+  cancelled: "لغو شد",
+  not_executed: "اجرا نشد",
+};
+const labels = {
+  recording: "میکروفون روشن شد",
+  transcribing: "میکروفون خاموش شد · تبدیل صدا به متن",
+  transcript: "متن گفتار",
+  discarded: "ضبط کنار گذاشته شد",
+  empty: "گفتاری دریافت نشد",
+  error: "ضبط یا تبدیل صدا انجام نشد",
+  user: "پیام کاربر",
+  assistant: "پاسخ دستیار",
+  planning: phases.planning,
+  waiting: phases.waiting,
+  ready: phases.ready,
+};
+const clock = new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const digits = new Intl.NumberFormat("fa-IR", { minimumIntegerDigits: 2 });
+const pair = new URLSearchParams(location.hash.slice(1));
+const token = pair.get("pair");
+const events = byId("events");
+let lastEvents;
+let phase = "idle";
+let startedAt = 0;
+let stoppedAt = 0;
+
+function showPhase(value) {
+  phase = value;
+  byId("phase-label").textContent = phases[value];
+  for (const step of document.querySelectorAll("[data-phase]")) {
+    if (step.dataset.phase === value) step.setAttribute("aria-current", "step");
+    else step.removeAttribute("aria-current");
+  }
+  byId("mic").classList.toggle("on", value === "recording");
+  byId("mic").classList.toggle("waiting", value === "waiting");
+  byId("mic-label").textContent = value === "recording" ? "میکروفون روشن"
+    : value === "waiting" ? "میکروفون خاموش · منتظر پاسخ شما" : "میکروفون خاموش";
+}
+
+function showTimer() {
+  const age = phase === "recording" ? performance.now() - startedAt : stoppedAt;
+  const seconds = Math.max(0, Math.min(12, age / 1000));
+  byId("timer").textContent = `۰۰:${digits.format(Math.floor(seconds))} / ۰۰:۱۲`;
+  byId("audio-fill").style.width = `${seconds / 12 * 100}%`;
+  byId("audio-fill").classList.toggle("warn", seconds >= 10);
+  if (phase === "recording" && seconds >= 12) showPhase("idle");
+}
+
+function showEvents(items) {
+  const serialized = JSON.stringify(items);
+  if (serialized === lastEvents) return;
+  lastEvents = serialized;
+  byId("transcript").textContent = items.findLast((event) => event.kind === "transcript")?.text
+    ?? "هنوز گفتاری ثبت نشده است.";
+  byId("reply").textContent = items.findLast((event) => event.kind === "assistant")?.text
+    ?? "هنوز پاسخی ثبت نشده است.";
+  if (!items.length) {
+    const empty = document.createElement("li");
+    empty.className = "placeholder";
+    empty.textContent = "رویدادهای همین گفت‌وگو اینجا نمایش داده می‌شوند.";
+    events.replaceChildren(empty);
+    return;
+  }
+  const follow = events.scrollHeight - events.scrollTop - events.clientHeight < 16;
+  events.replaceChildren(...items.map((event) => {
+    const row = document.createElement("li");
+    const timestamp = document.createElement("time");
+    const date = new Date(event.at * 1000);
+    timestamp.dateTime = date.toISOString();
+    timestamp.textContent = clock.format(date);
+    row.append(timestamp);
+    if (event.kind === "action") {
+      row.className = event.outcome === "succeeded" ? "action" : "warning";
+      row.append(`${actions[event.operation] ?? "عملیات در برنامه"} · ${outcomes[event.outcome] ?? "نتیجه مشخص نیست"}`);
+    } else {
+      if (["discarded", "empty", "error", "waiting"].includes(event.kind)) row.className = "warning";
+      row.append(labels[event.kind]);
+      if (event.text) {
+        const words = document.createElement("bdi");
+        words.textContent = event.text;
+        row.append(" · ", words);
+      }
+    }
+    return row;
+  }));
+  if (follow) events.scrollTop = events.scrollHeight;
+}
+
+async function update() {
+  try {
+    const response = await fetch("./state", {
+      headers: { "X-Procedure-Pair": token },
+      cache: "no-store",
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) throw new Error(response.statusText);
+    const state = await response.json();
+    startedAt = performance.now() - state.elapsed * 1000;
+    stoppedAt = state.phase === "transcribing" ? state.elapsed * 1000 : 0;
+    showPhase(state.phase);
+    showEvents(state.events);
+    byId("connection").textContent = "همراه گفت‌وگوی اندروید · برای ضبط، دستیار را روی گوشی نگه دارید.";
+  } catch {
+    stoppedAt = 0;
+    showPhase("idle");
+    showEvents([]);
+    byId("connection").textContent = "ارتباط با گفت‌وگوی اندروید برقرار نیست.";
+  } finally {
+    setTimeout(update, 350);
+  }
+}
+
+showPhase("idle");
+window.addEventListener("hashchange", () => location.reload());
+if (token) {
+  setInterval(showTimer, 100);
+  update();
+}
