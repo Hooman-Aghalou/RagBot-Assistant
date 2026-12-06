@@ -39,7 +39,9 @@ transcript and reply, the current answer choices, and the timestamped outcomes r
 Android link pairs the viewer to one session and conversation with a read-only token.
 The token does not carry the Android session ID or grant any of the mobile API's writes.
 The link and the 200 most recent events live in backend memory. A backend restart
-invalidates the link. Copy a new link to follow a new Android conversation.
+invalidates the link. The Studio stops polling an expired link and asks you to copy a
+fresh one with **همراه مرورگر**. If the connection drops temporarily, the Studio retries
+with the current link.
 
 After a successful result from the user-only final verification, the app reports the
 command that opened that review. The backend marks that prepared task completed and the

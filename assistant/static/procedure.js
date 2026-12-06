@@ -131,13 +131,27 @@ function showEvents(items) {
   if (follow) events.scrollTop = events.scrollHeight;
 }
 
-async function update() {
+function showOffline(message) {
+  stoppedAt = 0;
+  showPhase("idle");
+  showTimer();
+  showEvents([]);
+  showChoices([]);
+  byId("connection").textContent = message;
+}
+
+async function update(timer) {
   try {
     const response = await fetch("./state", {
       headers: { "X-Procedure-Pair": token },
       cache: "no-store",
       signal: AbortSignal.timeout(2500),
     });
+    if (response.status === 404 && (await response.json())?.detail === "unpaired") {
+      showOffline("اعتبار پیوند همراه پایان یافته است. در دستیار اندروید روی «همراه مرورگر» بزنید و پیوند تازه را اینجا باز کنید.");
+      clearInterval(timer);
+      return;
+    }
     if (!response.ok) throw new Error(response.statusText);
     const state = await response.json();
     limit = state.limit_seconds;
@@ -148,19 +162,14 @@ async function update() {
     showChoices(state.choices);
     byId("connection").textContent = "همراه گفت‌وگوی اندروید · برای شروع و پایان ضبط، روی دستیار بزنید.";
   } catch {
-    stoppedAt = 0;
-    showPhase("idle");
-    showEvents([]);
-    showChoices([]);
-    byId("connection").textContent = "ارتباط با گفت‌وگوی اندروید برقرار نیست.";
-  } finally {
-    setTimeout(update, 350);
+    showOffline("ارتباط با گفت‌وگوی اندروید موقتاً قطع شده است. در حال تلاش دوباره…");
   }
+  setTimeout(update, 350, timer);
 }
 
 showPhase("idle");
 window.addEventListener("hashchange", () => location.reload());
 if (token) {
-  setInterval(showTimer, 100);
-  update();
+  const timer = setInterval(showTimer, 100);
+  update(timer);
 }

@@ -24,10 +24,29 @@ async function run() {
 
     const page = await browser.newPage({baseURL, viewport: {width: 1320, height: 900}});
     const writes = [];
+    let polls = 0;
     page.on('request', req => {
       if (req.method() !== 'GET') writes.push(req.method());
+      if (new URL(req.url()).pathname === '/procedure/state') polls++;
     });
-    await page.goto('/procedure/#pair=' + token);
+    await page.goto('/procedure/#pair=' + randomUUID());
+    const connection = page.locator('#connection');
+    await connection.filter({hasText: 'اعتبار پیوند همراه پایان یافته است'}).waitFor();
+    assert.match(await connection.innerText(), /همراه مرورگر.*پیوند تازه/);
+    await page.waitForTimeout(1100); // Several normal polling intervals must pass without a retry.
+    assert.equal(polls, 1);
+
+    let unavailable = true;
+    await page.route('**/procedure/state', async route => {
+      // An unrelated 404 should retry instead of invalidating a valid pairing.
+      if (unavailable) await route.fulfill({status: 404, json: {detail: 'Not Found'}});
+      else await route.continue();
+    });
+    await page.evaluate(fresh => { location.hash = 'pair=' + fresh; }, token);
+    await connection.filter({hasText: 'در حال تلاش دوباره'}).waitFor();
+    unavailable = false;
+    await connection.filter({hasText: 'همراه گفت‌وگوی اندروید'}).waitFor();
+    assert.ok(polls >= 3);
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
     assert.deepEqual(
       await page.locator('.studio-panel').evaluate(panel => [panel.offsetWidth, panel.offsetHeight]),
@@ -47,6 +66,7 @@ async function run() {
     assert.equal(await page.locator('#events time[datetime]').count(), 3);
     assert.deepEqual(writes, []);
     if (process.env.PROCEDURE_SCREENSHOT) await page.screenshot({path: process.env.PROCEDURE_SCREENSHOT});
+    console.log('PASS expired pairing stops polling, a fresh link reconnects, and an unrelated 404 retries');
     console.log('PASS RTL Studio render, one-minute mic countdown, discarded recording, exact transcript, timestamps and pairing isolation');
   } finally {
     await browser.close();
