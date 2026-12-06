@@ -14,6 +14,11 @@ Android voice dock and reports task completion after the user's final verificati
 interbank form offers Paya, Satna and Pol. Text-to-form and browser checks passed. The owner accepted
 the existing ASR's GPU memory limit for a full one-minute recording for this release.
 
+**Dictated values on existing replica forms (#240):** The assistant matches common CVV2, PIN and
+OTP transcript variants on the current form, preserves leading zeroes, and asks about ambiguous
+values. Both reported CVV2 transcript variants passed an Android text replay. Final verification
+remains a user action.
+
 **P6 now (17 Nov 2026):** the conversational assistant drives the replica from a Persian sentence to
 the review, and never past it. On `main`: the LangGraph agent on Gemma 4 E4B and the TEI embeddings
 (#136), the frozen evaluation set and its runner (#138), the assistant-side fixes and task lifecycle
