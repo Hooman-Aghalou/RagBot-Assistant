@@ -17,27 +17,48 @@ DIGIT_WORDS = dict(zip("صفر یک دو سه چهار پنج شش هفت هشت
 WORD_DIGITS = re.compile(r"(?<!\w)(?:" + "|".join(DIGIT_WORDS) + r")(?!\w)")
 ENTER = re.compile(r"وارد|بنویس|اصلاح|عوض|تغییر|جایگزین|فیلد|بذار|بگذار|بزن|enter|set|change")
 QUESTIONS = re.compile(r"چطور|چگونه|چیست|چیه|کجاست|راهنما")
+ALTERNATIVE = re.compile(r"(?<!\w)(?:یا|or)(?!\w)")
+DIGIT_RUN = re.compile(r"[0-9]+(?:[\s،,\-]+[0-9]+)*")
+CODE_FRAME = re.compile(
+    r"(?<!\w)(?:را|رو|در|برابر|با|به|مقدار|عدد|لطفا|لطفاً|کن|بکن|بشه|باشه|است|هست|"
+    r"وارد|بنویس|اصلاح|عوض|تغییر|جایگزین|فیلد|بذار|بزار|بگذار|بزن|و|enter|set|change|to)(?!\w)"
+)
+CORRECTION = re.compile(r"^(?:نه|خیر)(?:[،,]\s*|$)")
+REPLACE_WITH = re.compile(r"(?<!\w)(?:(?:عوض|اصلاح|جایگزین) کن|تغییر بده) به ")
+CVV_LABEL = r"(?:cvv|سی ?وی ?وی(?:تو)?)(?: ?2| دو)?"
 ALIASES = {
     "مبلغ این ردیف": ("مبلغ",),
     "شبای مقصد": ("شماره شبا",),
     "علت انتقال": ("بابت",),
-    "cvv2": ("cvv", "سی وی وی", "سی وی وی دو"),
-    "کد تایید": ("کد تأیید", "کد یکبار مصرف", "کد یک بار مصرف", "کد پیامک", "otp"),
-    "پین فعلی": ("رمز فعلی کارت", "رمز اول فعلی", "رمز دوم فعلی", "پین قدیمی", "current pin"),
-    "پین جدید": ("رمز جدید کارت", "رمز اول جدید", "رمز دوم جدید", "new pin"),
+    "کد تایید": ("کد تأیید", "کد یکبار مصرف", "کد یک بار مصرف", "کد پیامک", "otp", "او تی پی", "اوتی پی"),
+    "پین فعلی": (
+        "رمز فعلی کارت",
+        "رمز اول فعلی",
+        "رمز دوم فعلی",
+        "رمز 1 فعلی",
+        "رمز 2 فعلی",
+        "پین قدیمی",
+        "current pin",
+    ),
+    "پین جدید": ("رمز جدید کارت", "رمز اول جدید", "رمز دوم جدید", "رمز 1 جدید", "رمز 2 جدید", "new pin"),
     "تکرار پین جدید": (
         "تکرار رمز اول جدید",
         "تکرار رمز دوم جدید",
+        "تکرار رمز 1 جدید",
+        "تکرار رمز 2 جدید",
         "تکرار رمز جدید کارت",
         "تکرار پین",
         "repeat pin",
     ),
     "تاریخ انقضا": ("انقضا", "expiry"),
-    "رمز دوم": ("رمز پویا", "رمز کارت", "card password"),
+    "رمز دوم": ("رمز 2", "رمز پویا", "رمز کارت", "card password"),
+    "شماره موبایل": ("شماره تلفن همراه",),
+    "شماره تلفن همراه": ("شماره موبایل",),
+    "شماره تلفن همراه جدید": ("شماره موبایل جدید",),
 }
 ENTRY_GUIDANCE = (
-    "Copy only the new values explicitly requested for these fields. "
-    "Codes and PINs are strings: preserve leading zeroes, including a spoken initial صفر. "
+    "Copy only the new values explicitly requested for these fields. Use null for ambiguous values. "
+    "Label numbers and ordinals are part of the field name. Preserve leading zeroes in text values. "
     "Read individually spoken digits in order. Format full dates as YYYY/MM/DD in the user's "
     "calendar and card expiry as month then year. Keep full years for full calendar dates."
 )
@@ -52,52 +73,82 @@ MORE_ROWS = re.compile(rf"(?:[،,]\s*| (?:و|یا|تا) )(?:{ROW_VALUE})(?!\w)")
 ROW_REF = re.compile(r"group-row-([0-9]+)-([0-9]+)-")
 
 
-def named_fields(fields: list[dict], words: str) -> list[dict]:
-    """Keep the longest label at each occurrence, so 'repeat new PIN' names just its own field."""
-    matches = []
+def field_mentions(fields: list[dict], words: str) -> list[tuple[int, int, str]]:
+    """Position of each whole label, keeping longer names such as 'repeat new PIN' intact."""
+    matches = set()
     for field in fields:
-        label = field.get("description", "").lower()
-        for name in (label, *ALIASES.get(label, ())):
-            if name:
-                matches.extend(
-                    (match.start(), match.end(), field["ref"])
-                    for match in re.finditer(rf"(?<!\w){re.escape(plain(name))}(?!\w)", words)
-                )
-    named = {
-        ref
+        label = (field.get("description") or "").lower()
+        if not label:
+            continue
+        names = [re.escape(plain(name)).replace("،", "،?") for name in (label, *ALIASES.get(label, ()))]
+        if label == "cvv2":
+            names = [CVV_LABEL]
+        for name in names:
+            matches.update(
+                (match.start(), match.end(), field["ref"])
+                for match in re.finditer(rf"(?<!\w){name}(?!\w)", words)
+            )
+    return sorted(
+        (start, end, ref)
         for start, end, ref in matches
         if not any(
             other <= start and end <= stop and (other, stop) != (start, end) for other, stop, _ in matches
         )
-    }
+    )
+
+
+def named_fields(fields: list[dict], words: str) -> list[dict]:
+    named = {ref for _, _, ref in field_mentions(fields, words)}
     return [field for field in fields if field["ref"] in named]
 
 
-def code_value(value: str, message: str) -> str | None:
-    """Keep the supplied digits as text and reject short, invented or ambiguous model copies."""
-    digits = re.sub(r"[\s،,\-]", "", plain(value))
-    if not re.fullmatch(r"[0-9]+", digits):
-        return None
-    said = WORD_DIGITS.sub(lambda word: DIGIT_WORDS[word[0]], plain(message))
-    runs = re.findall(r"(?<!\w)[0-9]+(?:[\s،,\-]+[0-9]+)*(?!\w)", said)
-    candidates = {re.sub(r"\D", "", run) for run in runs}
-    exact = {candidate for candidate in candidates if candidate.lstrip("0") == digits.lstrip("0")}
-    return exact.pop() if len(exact) == 1 else None
+def code_value(parts: tuple[str, ...]) -> str | None:
+    """Read one digit sequence from a label's value, keeping any leading zeroes."""
+    value = None
+    for part in parts:
+        for index, clause in enumerate(REPLACE_WITH.split(part, maxsplit=1)):
+            said = WORD_DIGITS.sub(lambda word: DIGIT_WORDS[word[0]], clause)
+            digits = CODE_FRAME.sub("|", said).strip(" |،,:.!=\t")
+            if not digits and index == 0:
+                continue
+            if (value is not None and index == 0) or not DIGIT_RUN.fullmatch(digits):
+                return None
+            groups = re.findall(r"[0-9]+", digits)
+            if sum(len(group) > 1 for group in groups) > 1:
+                return None
+            value = "".join(groups)
+    return value
 
 
-def formatted(field: dict, value: str, text: str) -> str | None:
+def numeric_code(field: dict) -> bool:
+    ref = field["ref"]
+    return (
+        field.get("mock_input", False)
+        and not ref.endswith("expiry")
+        and not ref.startswith(("login-", "facility-", "field-"))
+    )
+
+
+def formatted(field: dict, value: str, parts: tuple[str, ...]) -> str | None:
     ref = field["ref"]
     if ROW_REF.match(ref) and ref.endswith("-iban"):
         return plain(value).upper().removeprefix("IR").strip()
+    if "تاریخ" in field["description"] and any(ALTERNATIVE.search(part) for part in parts):
+        return None
     if ref.endswith("expiry"):
         normalized = plain(value)
-        parts = re.fullmatch(r"([0-9]{1,2})\s*[/\-]\s*([0-9]{2}|[0-9]{4})", normalized)
-        if parts and 1 <= int(parts[1]) <= 12:
-            month, year = parts.groups()
+        expiry = re.fullmatch(r"([0-9]{1,2})\s*[/\-]\s*([0-9]{2}|[0-9]{4})", normalized)
+        if expiry and 1 <= int(expiry[1]) <= 12:
+            month, year = expiry.groups()
             short = f"{month.zfill(2)}{year[-2:]}"
             return f"{short[:2]}/{short[2:]}" if ref == "noLogin-expiry" else short
-        digits = code_value(value, text)
-        if digits and len(digits) == 4 and 1 <= int(digits[:2]) <= 12:
+        digits = code_value(parts)
+        if (
+            digits
+            and normalized.lstrip("0") == digits.lstrip("0")
+            and len(digits) == 4
+            and 1 <= int(digits[:2]) <= 12
+        ):
             return f"{digits[:2]}/{digits[2:]}" if ref == "noLogin-expiry" else digits
         return None
     if "تاریخ" in field["description"]:
@@ -105,8 +156,9 @@ def formatted(field: dict, value: str, text: str) -> str | None:
         if date and 1 <= int(date[2]) <= 12 and 1 <= int(date[3]) <= 31:
             return f"{date[1]}/{date[2].zfill(2)}/{date[3].zfill(2)}"
         return None
-    if field.get("mock_input") and not ref.startswith(("login-", "facility-", "field-")):
-        return code_value(value, text)
+    if field.get("mock_input") and (digits := plain(value)).isdigit():
+        supplied = code_value(parts)
+        return supplied if supplied and supplied.lstrip("0") == digits.lstrip("0") else None
     return value
 
 
@@ -130,7 +182,12 @@ def fill_current(
     if QUESTIONS.search(wording):
         return None
     fields = navigator.visible_fields(screen, seen.get("modal"))
-    named = named_fields(fields, wording)
+    mentions = field_mentions(fields, wording)
+    spans: dict[tuple[int, int], set[str]] = {}
+    for start, end, ref in mentions:
+        spans.setdefault((start, end), set()).add(ref)
+    named_refs = {ref for _, _, ref in mentions}
+    named = [field for field in fields if field["ref"] in named_refs]
     row_fields = any("*" in field["ref"] for field in named)
     row_mentions = list(ROW_NUMBER.finditer(wording)) if row_fields else []
     mentioned_rows = {
@@ -143,6 +200,8 @@ def fill_current(
         return {"reply": replies.FORM_ROW_NEEDED}
     row = next(iter(mentioned_rows), None)
     wanted = []
+    parts_by_ref = {}
+    ambiguous = False
     for field in named:
         ref = field["ref"]
         label = field["description"].lower()
@@ -162,20 +221,40 @@ def fill_current(
             field = field | {"ref": variants[0]}
         elif ref not in visible:
             continue
-        named_first = wording.startswith(plain(label) + " ")
+        own = [span for span, refs in spans.items() if ref in refs]
+        named_first = any(start == 0 for start, _ in own)
         if not (row_fields or field.get("mock_input") or named_first or ENTER.search(wording)):
             continue
         choices = []
         if field["type"] == "choice":
             choice_ref = "account-transfer-reason" if ref == "group-row-*-reason" else ref
             choices = (choice_options or {}).get(ref) or options(screen, choice_ref, lookups)
+        control = field["ref"]
         wanted.append(field | {"ask": label, "options": choices})
+        if len(own) != 1 or any(len(spans[span] & visible) > 1 for span in own):
+            ambiguous = True
+            continue
+        start, end = own[0]
+        next_start = next((other for other, _ in spans if other >= end), len(wording))
+        parts_by_ref[control] = (wording[end:next_start],)
+        if len(spans) == 1:
+            parts_by_ref[control] = (CORRECTION.sub("", wording[:start].strip()), *parts_by_ref[control])
     if not wanted:
         return None
+    by_ref = {field["ref"]: field for field in wanted}
+    labels = "، ".join(dict.fromkeys(field["description"] for field in wanted))
+    needs_value = {"reply": replies.FORM_VALUE_NEEDED.format(fields=labels)}
+    if ambiguous:
+        return needs_value
     try:
-        by_ref = {field["ref"]: field for field in wanted}
-        offered = [field | {"options": [item["label"] for item in field["options"]]} for field in wanted]
-        found = checked(extract(chat, [text], offered, guidance=ENTRY_GUIDANCE), wanted, [text], lookups)
+        codes = {ref: code_value(parts_by_ref[ref]) for ref, field in by_ref.items() if numeric_code(field)}
+        if any(value is None for value in codes.values()):
+            return needs_value
+        other = [field for field in wanted if field["ref"] not in codes]
+        found = dict(codes)
+        if other:
+            offered = [field | {"options": [item["label"] for item in field["options"]]} for field in other]
+            found |= checked(extract(chat, [text], offered, guidance=ENTRY_GUIDANCE), other, [text], lookups)
         sent = {}
         runner = TaskRunner(StoppableBridge(bridge, stopped), navigator, lookups)
         for ref, value in found.items():
@@ -184,13 +263,13 @@ def fill_current(
             if isinstance(value, dict):
                 sent[item] = value
             else:
-                value = formatted(field, value, text) if field["type"] == "text" else value
+                if field["type"] == "text" and ref not in codes:
+                    value = formatted(field, value, parts_by_ref[ref])
                 if value:
                     sent[item] = runner.prepared_value(item, value)
         entered = {item.ref: value for item, value in sent.items()}
         if set(entered) != set(by_ref):
-            labels = "، ".join(field["description"] for field in wanted)
-            return {"reply": replies.FORM_VALUE_NEEDED.format(fields=labels)}
+            return needs_value
         report = TaskReport(
             state=previous["state"] if previous else "arrived",
             steps=list(previous["steps"]) if previous else [],
