@@ -54,23 +54,15 @@
           "id": { "type": "string", "minLength": 1 },
           "fields": {
             "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["ref", "type"],
-              "properties": {
-                "ref": { "type": "string", "minLength": 1 },
-                "type": { "enum": ["text", "money", "ref", "choice"] },
-                "secret": { "description": "True when only the user may enter it. Never filled.", "type": "boolean" },
-                "requires": { "description": "True when the screen will not continue without it.", "type": "boolean" },
-                "ask": { "description": "The question in Persian.", "type": "string", "minLength": 1 },
-                "description": { "type": "string", "minLength": 1 },
-                "lookup": { "description": "Where a ref field's records come from.", "type": "string", "minLength": 1 }
-              }
-            }
+            "items": { "$ref": "#/$defs/form_field" }
           }
         }
       }
+    },
+    "dialog_fields": {
+      "description": "Fields available only while their form dialog is visible.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/form_field" }
     },
     "features": {
       "type": "array",
@@ -98,6 +90,23 @@
       "type": "array",
       "minItems": 1,
       "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "$defs": {
+    "form_field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "type"],
+      "properties": {
+        "ref": { "type": "string", "minLength": 1 },
+        "type": { "enum": ["text", "money", "ref", "choice"] },
+        "secret": { "description": "True for a user-only commitment.", "type": "boolean" },
+        "mock_input": { "description": "Editable with synthetic values. Observations show presence only.", "type": "boolean" },
+        "requires": { "description": "True when the screen will not continue without it.", "type": "boolean" },
+        "ask": { "description": "The question in Persian.", "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 },
+        "lookup": { "description": "Where a ref field's records come from.", "type": "string", "minLength": 1 }
+      }
     }
   }
 }

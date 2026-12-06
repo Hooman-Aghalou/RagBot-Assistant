@@ -31,7 +31,7 @@ class PolicyTest {
         ReplicaProfile.userOnlyActions.map(::concrete).forEach { tag ->
             HomeDestinations.implemented.forEach { screen ->
                 assertFalse("$tag on $screen", Policy.mayTap(tag, screen))
-                assertFalse("$tag on $screen", Policy.mayType(tag, screen))
+                assertNull("$tag on $screen", Policy.fillable(screen, tag, inDialog = true))
             }
         }
     }
@@ -85,7 +85,7 @@ class PolicyTest {
 
     @Test
     fun everySecretFieldIsRefusedBeforeTheScreenIsTouched() {
-        assertTrue(secretFields.size > 10)
+        assertTrue(secretFields.isNotEmpty())
         secretFields.forEach { (form, ref) ->
             val controls = FakeControls(form)
             controls.extra = setOf(concrete(ref))
@@ -253,10 +253,27 @@ class PolicyTest {
     }
 
     @Test
-    fun aSecretValueIsNeverObserved() {
+    fun mockInputIsTypedAndOnlyItsPresenceIsObserved() {
         val controls = FakeControls("S-176")
-        controls.typed["card-transfer-cvv2"] = "123"
-        val fields = Executor(controls, "device-1").observer.observe().fields
-        assertFalse(fields.any { it.ref == "card-transfer-cvv2" })
+        val ref = "card-transfer-cvv2"
+        controls.extra = setOf(ref, "card-transfer-submit")
+        val executor = executor(controls)
+        val seen = executor.observer.observe()
+        assertEquals("", seen.fields.single { it.ref == ref }.value)
+        val result =
+            executor.execute(
+                command(
+                    "fill_form",
+                    form = "S-176",
+                    values = mapOf(ref to FieldValue.Text("012")),
+                    observation = seen.observation_version,
+                    draft = 0,
+                )
+            )
+        assertEquals("succeeded", result.outcome)
+        assertEquals("012", controls.typed[ref])
+        assertEquals("", result.observation.fields.single { it.ref == ref }.value)
+        controls.neverTouched("card-transfer-submit")
+        assertFalse(Policy.mayTap(ref, "S-176"))
     }
 }

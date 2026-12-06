@@ -132,7 +132,7 @@ class CommandQueue:
             "command queued",
             command_id=command["command_id"][:8],
             operation=operation,
-            arguments=arguments,
+            arguments=list(arguments["values"]) if operation == "fill_form" else arguments,
             expected_observation_version=command["expected_observation_version"],
             expires_at=command["expires_at"],
         )

@@ -69,12 +69,12 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     // While the assistant's box is open, the app keeps above it, so a field the
                     // assistant asks about can scroll into view.
-                    val covered = if (AssistantPanelState.open) AssistantPanelState.covered else 0
+                    val covered = if (AssistantPanelState.open && !AssistantPanelState.formDialog) AssistantPanelState.covered else 0
                     Box(Modifier.fillMaxSize().padding(bottom = with(LocalDensity.current) { covered.toDp() })) {
                         ReplicaApp()
                     }
-                    // The assistant panel sits in this window, over the app, never in a dialog.
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    // The confirmation form hosts the same overlay while its window is open.
+                    if (!AssistantPanelState.formDialog) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         AssistantOverlay()
                     }
                 }

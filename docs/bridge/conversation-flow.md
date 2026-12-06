@@ -1,5 +1,10 @@
 # The conversation flow
 
+Issue #234 adds named field entry on the visible mock replica form. The assistant fills a typed or
+dictated value through the existing bridge. Synthetic values may appear in conversation and
+procedure history. The user performs the final verification or submission in the replica.
+
+
 Every message the user writes is understood in the context of the conversation and the open task:
 an answer, a correction, a new task, small talk, a cancel, or "only looking". The decision is
 [D-034](../decisions/0034-conversation-flow.md) (issue #185). It applies to the
@@ -127,7 +132,7 @@ and code still checks it.
 | A whole message from today's cancel words | The task is cancelled and the app stays where it is (`CANCELLED_OPEN` after the app has moved) |
 | Today's "only looking" phrases | The task stops and the page stays open |
 | A whole message asking to confirm or submit: «تأیید کن», «تاییدش کن», «بزن بره», «پرداختش کن», «انجامش بده», «ثبت کن», «نهایی کن», «ارسال کن» | `CONFIRM_BY_TOUCH`: «تأیید فقط با لمس دکمه در صفحه بازبینی انجام می‌شود؛ من فقط آماده می‌کنم.» At a question, the question follows it |
-| A secret word («رمز», «رمز دوم», «رمز پویا», «پین», «pin», «cvv», «سی وی وی», «کد تایید», «کد یکبار مصرف», «otp») with a run of 3 to 8 digits | `NO_SECRETS`: «رمز یا کد را هرگز اینجا ننویسید؛ آن را فقط خودتان در صفحه برنامه وارد کنید.» The message is kept in the history only as «[حذف شد]», so no prompt, log or report ever has it |
+| Outside a matching visible mock field, a secret word («رمز», «رمز دوم», «رمز پویا», «پین», «pin», «cvv», «سی وی وی», «کد تایید», «کد یکبار مصرف», «otp») with a run of 3 to 8 digits | `NO_SECRETS`: «رمز یا کد را هرگز اینجا ننویسید؛ آن را فقط خودتان در صفحه برنامه وارد کنید.» The message is kept in the history only as «[حذف شد]», so no prompt, log or report ever has it |
 
 - **Not a confirm request:** a whole-message confirm phrase is a refusal, but «قبضمو پرداخت کن» is a
   request and goes to the router.
@@ -140,7 +145,7 @@ and code still checks it.
   - the open task: its feature's title, the values held as masked labels, and what is missing;
   - the pending question and its option labels;
   - the newest message, masked.
-- **It never sees:** an app key, a screen ID, a full number or a secret.
+- **The task router sees:** masked task information. The mock form reader receives the supplied synthetic values for entry.
 - **Schema:** `{"kind": enum, "standalone": string|null, "rest": string|null}`.
 
 | kind | Meaning |
@@ -300,7 +305,7 @@ today, and a restart forgets it (owner, 19 Nov 2026).
 
 | Key | Holds |
 |---|---|
-| `turns` | The last 8 lines, `{"from": "user" or "assistant", "text"}`: masked, secrets replaced by «[حذف شد]», each cut to 200 characters. They carry over across requests in the conversation, so «همونو» can be understood. |
+| `turns` | The last 8 lines, `{"from": "user" or "assistant", "text"}`: each cut to 200 characters. Mock form entry keeps the synthetic input. They carry over across requests in the conversation, so «همونو» can be understood. |
 | `rest` | A second task asked in the same message, or null. |
 
 The open task is today's keys: `plan`, `values`, `given`, `missing`, `question`, `options`,

@@ -1,5 +1,9 @@
 # D-036: A real ReAct agent: the model handles the conversation with tools
 
+Issue #234 updates the historical credential-refusal rule below for named synthetic values on a
+visible mock form. Both agents use the ordinary fill command and retain the synthetic input in
+history. The user still performs final verification or submission.
+
 **Source:** Owner, 21 Nov 2026 (issue #198). The owner asked: "Lets go with real ReAct so we really
 have one, it wouldnt change how the workflow works, so add the tools the ReAct needs, it may have
 some wrong actions but it is the nature of the system but we will have to optimize its performance

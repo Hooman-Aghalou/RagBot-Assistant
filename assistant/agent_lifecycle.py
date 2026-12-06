@@ -92,6 +92,8 @@ class Lifecycle:
         base = {"turns": turns, "said": None, "route": None, "lead": None, "switch_to": None}
         # next_input put the message in the task's messages; it stays there only as an answer.
         taken = {"messages": state["messages"][:-1] if open_task else []}
+        if kind in (None, "secret") and (filled := self.nodes.fill_current(state, text)):
+            return base | taken | {"turns": kept(state["turns"], line("user", text))} | filled
         if kind in REFUSALS:
             return base | taken | {"reply": REFUSALS[kind]}
         if kind:

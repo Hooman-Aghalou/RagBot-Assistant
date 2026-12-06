@@ -10,8 +10,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -19,6 +21,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import org.ragbot.replica.assistant.AssistantOverlay
+import org.ragbot.replica.assistant.AssistantPanelState
 
 object CardSecurityDestinations {
     const val BLOCK = "S-121"
@@ -87,42 +93,72 @@ internal fun MockResult(text: String, onDone: () -> Unit) {
     )
 }
 
-/** Recovered OTP sheet; the entered code is never saved. Cancel leaves the form unchanged. */
+/** Keeps the existing assistant within reach while a mock form owns the foreground window. */
+@Composable
+internal fun AssistantFormDialog(
+    onDismiss: () -> Unit,
+    alignment: Alignment = Alignment.Center,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val assistant = AssistantPanelState
+    DisposableEffect(Unit) {
+        assistant.formDialog = true
+        onDispose { assistant.formDialog = false }
+    }
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize()) {
+            val covered = if (assistant.open) assistant.covered else 0
+            val bottom = with(LocalDensity.current) { covered.toDp() }
+            Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = alignment) {
+                Box(Modifier.fillMaxSize().clickable(onClick = onDismiss))
+                Surface(
+                    modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 440.dp),
+                    shape = AlertDialogDefaults.shape,
+                    color = AlertDialogDefaults.containerColor,
+                ) {
+                    Column(
+                        Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        content = content,
+                    )
+                }
+            }
+            AssistantOverlay()
+        }
+    }
+}
+
+/** The entered OTP stays in memory. Verification runs only from the user's button. */
 @Composable
 internal fun OtpStep(onVerified: () -> Unit, onCancel: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onCancel,
-        text = {
-            Column {
-                Text("کد ارسال شده به شماره $PREVIEW_PHONE را وارد کنید.")
-                Text("کد نمایشی: ۱۲۳۴۵", fontSize = 11.sp, color = Color.Gray)
-                OutlinedTextField(
-                    code,
-                    {
-                        code = it.take(6)
-                        wrong = false
-                    },
-                    Modifier.testTag("otp-code"),
-                    singleLine = true,
-                    isError = wrong,
-                    supportingText = if (wrong) ({ Text("کد وارد شده صحیح نیست.") }) else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                )
-                TextButton({ code = "" }, Modifier.testTag("otp-resend")) { Text("ارسال مجدد") }
-            }
-        },
-        confirmButton = {
+    AssistantFormDialog(onCancel) {
+        Text("کد ارسال شده به شماره $PREVIEW_PHONE را وارد کنید.")
+        Text("کد نمایشی: $PREVIEW_OTP", fontSize = 11.sp, color = Color.Gray)
+        OutlinedTextField(
+            code,
+            {
+                code = it.take(6)
+                wrong = false
+            },
+            Modifier.testTag("otp-code"),
+            singleLine = true,
+            isError = wrong,
+            supportingText = if (wrong) ({ Text("کد وارد شده صحیح نیست.") }) else null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        )
+        TextButton({ code = "" }, Modifier.testTag("otp-resend")) { Text("ارسال مجدد") }
+        Row {
+            TextButton(onCancel, Modifier.testTag("otp-cancel")) { Text("انصراف") }
             TextButton(
                 { if (latinDigits(code) == PREVIEW_OTP) onVerified() else wrong = true },
                 Modifier.testTag("otp-ok"),
             ) {
                 Text("تایید")
             }
-        },
-        dismissButton = { TextButton(onCancel, Modifier.testTag("otp-cancel")) { Text("انصراف") } },
-    )
+        }
+    }
 }
 
 @Composable

@@ -8,7 +8,8 @@ package org.ragbot.replica
 
 /**
  * One field of a form; [ref] is its test tag. [requires] means its screen will not continue
- * without it. Secret fields are listed so they can be refused, and are never filled or asked for.
+ * without it. [secret] means a user-only commitment. [mockInput] is editable synthetic data
+ * which the observer reports by field name only.
  */
 internal data class FormField(
     val ref: String,
@@ -18,6 +19,7 @@ internal data class FormField(
     val ask: String? = null,
     val description: String? = null,
     val lookup: String? = null,
+    val mockInput: Boolean = false,
 )
 
 internal data class ProfileForm(val id: String, val fields: List<FormField>)

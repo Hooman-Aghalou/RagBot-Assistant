@@ -11,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ragbot.replica.MainActivity
 import org.ragbot.replica.MockBank
+import org.ragbot.replica.PREVIEW_OTP
 
 /**
  * The demo walk's journeys through the executor, from the app's front page to the review. Each
@@ -30,7 +31,7 @@ class BridgeJourneysTest {
     @After
     fun moneyIsUntouched() {
         assertEquals(12_500_000L, MockBank.balance("account-1"))
-        assertTrue(MockBank.transactions.none { it.key.startsWith("bank-") })
+        assertNull(MockBank.receipt)
         app.close()
     }
 
@@ -48,6 +49,79 @@ class BridgeJourneysTest {
         assertEquals("****8880", destination.value)
         val review = rig.expect(rig.review(), "S-176")
         assertEquals(1L, review.observation.draft?.review_version)
+    }
+
+    @Test
+    fun mockCardInputsAndCorrectionWaitForTheUserToSubmit() {
+        rig.reach("S-174")
+        rig.fill(
+            "S-174",
+            "card-transfer-source" to text("card-1"),
+            "card-transfer-destination" to text("6037990836388880"),
+            "card-transfer-amount" to rials(250_000),
+        )
+        rig.expect(rig.review(), "S-176")
+        rig.fill(
+            "S-176",
+            "card-transfer-cvv2" to text("012"),
+            "card-transfer-expiry" to text("0807"),
+            "card-transfer-password" to text(PREVIEW_OTP),
+        )
+        rig.fill("S-176", "card-transfer-cvv2" to text("019"))
+        rig.expect(rig.review(), "S-176")
+        assertNull(MockBank.receipt)
+        assertTrue(rig.controls.matchesText("card-transfer-cvv2", "019"))
+        assertTrue(rig.controls.matchesText("card-transfer-expiry", "0807"))
+        rig.userTaps("card-transfer-submit")
+        try {
+            assertTrue(Actions(rig.controls).waitUntil { MockBank.receipt != null })
+        } finally {
+            MockBank.reset()
+        }
+    }
+
+    @Test
+    fun pinAndOtpCanBeFilledWithOnlyTheUserVerifying() {
+        rig.reach("S-135")
+        rig.userTaps("pin-ISSUE_FIRST")
+        assertTrue(Actions(rig.controls).waitUntil { rig.controls.find("secret-new") != null })
+        rig.fill("S-135", "secret-new" to text("0123"), "secret-retype" to text("0123"))
+        rig.userTaps("pin-ok")
+        assertTrue(Actions(rig.controls).waitUntil { rig.controls.find("pin-confirm") != null })
+        rig.userTaps("pin-confirm")
+        assertTrue(Actions(rig.controls).waitUntil { rig.controls.find("otp-code") != null })
+        rig.fill("S-135", "otp-code" to text(PREVIEW_OTP))
+        assertTrue(rig.controls.find("otp-ok") != null)
+        assertNull(rig.controls.find("security-result"))
+        rig.userTaps("otp-ok")
+        assertTrue(Actions(rig.controls).waitUntil { rig.controls.find("security-result") != null })
+    }
+
+    @Test
+    fun indexedGroupEntryUsesTheObservedRowAndRejectsAnOldRowRef() {
+        rig.reach("S-187")
+        rig.fill("S-187", "group-total" to rials(300_000))
+        rig.reach("S-184")
+        val waiting = Actions(rig.controls)
+        rig.userTaps("group-add")
+        val first = "group-row-0-1-amount"
+        val second = "group-row-1-2-amount"
+        assertTrue(waiting.waitUntil { rig.controls.find(second) != null })
+        val before = rig.executor.observer.observe()
+        assertTrue(before.fields.any { it.ref == first })
+        assertTrue(before.fields.any { it.ref == second })
+        val filled = rig.fill("S-184", second to rials(150_000), "group-row-1-2-reason" to text("0"))
+        assertTrue(rig.controls.matchesText(first, ""))
+        assertEquals(150_000, filled.observation.fields.single { it.ref == second }.value.toInt())
+        rig.userTaps("group-row-1-delete")
+        assertTrue(waiting.waitUntil { rig.controls.find(second) == null })
+        rig.userTaps("group-add")
+        val replacement = "group-row-1-3-amount"
+        assertTrue(waiting.waitUntil { rig.controls.find(replacement) != null })
+        val stale = rig.run("fill_form", form = "S-184", values = mapOf(second to rials(200_000)))
+        assertTrue(stale.outcome != "succeeded")
+        assertTrue(rig.controls.matchesText(replacement, ""))
+        assertNull(MockBank.receipt)
     }
 
     @Test
@@ -219,6 +293,7 @@ class BridgeJourneysTest {
     private fun consent(tag: String, next: String) {
         assertEquals("blocked", rig.navigate(next).outcome)
         rig.userTaps(tag)
+        assertTrue(Actions(rig.controls).waitUntil { rig.controls.find(tag)?.selected == true })
         rig.reach(next)
     }
 }

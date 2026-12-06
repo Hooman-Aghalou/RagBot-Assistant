@@ -182,6 +182,11 @@ never reached one, and it is not written to the record. `tools/evaluation_score.
 and prints the three gates, per-tag results, the cost per turn and every failing turn with its
 reasons. The baseline of today's workflow is in [the CF-1 report](../reports/conversation-baseline.md).
 
+The #234 mock form coverage lives in `tests/backend/test_form_entry.py` and the Android bridge
+tests. The frozen conversation cases and their expected refusal for a code with no matching visible
+mock input keep their original hashes and scoring. Synthetic inputs on a matching mock form have
+their own assertions for history, correction and user-only confirmation.
+
 ## Changing the held-out set
 
 The held-out file is frozen ([D-025](../decisions/0025-frozen-evaluation-set.md); the current hash

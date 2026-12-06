@@ -3,8 +3,7 @@ package org.ragbot.replica
 /*
  * The replica's forms: every field's tag, type, lookup and whether the screen needs it.
  * Read by the profile export, and by the bridge's Policy and Observer.
- * A field marked needed is one its screen's own validation refuses to leave empty. Secret fields
- * are listed so they can be refused, and must never be marked needed.
+ * Required fields drive navigation. User-only commitments are excluded from form entry.
  */
 internal object ProfileForms {
     /** A commitment in the user's own name: accepting terms, a note or a signature. */
@@ -27,19 +26,36 @@ internal object ProfileForms {
         )
     }
 
+    private fun pinFields() =
+        with(FormParts) {
+            arrayOf(
+                mockInput("secret-current", "پین فعلی"),
+                mockInput("secret-new", "پین جدید"),
+                mockInput("secret-retype", "تکرار پین جدید"),
+            )
+        }
+
+    val dialogFields =
+        listOf(
+            FormParts.mockInput("otp-code", "کد تایید"),
+            FormParts.mockInput("facility-password", "رمز ورود"),
+            FormParts.mockInput("support-otp", "کد تایید"),
+            FormField("support-mobile", "text", description = "شماره تلفن همراه"),
+        )
+
     private val handWritten =
         with(FormParts) {
             listOf(
-                form("S-027", text("login-username"), secret("login-password")),
+                form("S-027", text("login-username"), mockInput("login-password", "رمز ورود")),
                 form("S-435", money("budget-limit").needed),
                 ProfileForm("S-174", cardTransfer("cards")),
                 ProfileForm("S-175", cardTransfer("cards.number")),
                 form(
                     "S-176",
                     text("card-transfer-note"),
-                    secret("card-transfer-cvv2"),
-                    secret("card-transfer-expiry"),
-                    secret("card-transfer-password"),
+                    mockInput("card-transfer-cvv2", "CVV2"),
+                    mockInput("card-transfer-expiry", "تاریخ انقضا"),
+                    mockInput("card-transfer-password", "رمز دوم"),
                 ),
                 ProfileForm("S-192", accountTransfer("contacts.account")),
                 ProfileForm("S-191", accountTransfer("contacts.iban")),
@@ -73,15 +89,15 @@ internal object ProfileForms {
                 ProfileForm("S-210", bill("cards")),
                 ProfileForm("S-208", bill("cards.number")),
                 form("S-207", text("bill-note")),
-                ProfileForm("S-205", cardSecrets),
-                ProfileForm("S-206", cardSecrets),
+                ProfileForm("S-205", cardInputs),
+                ProfileForm("S-206", cardInputs),
                 form("S-401", choice("installment").needed, ref("insurance-source", "accounts")),
                 form("S-131", money("credit-amount"), ref("credit-source", "accounts")),
                 ProfileForm("S-211", topUp("accounts")),
                 ProfileForm("S-213", topUp("cards")),
                 ProfileForm("S-214", topUp("cards.number")),
-                ProfileForm("S-215", cardSecrets),
-                ProfileForm("S-216", cardSecrets),
+                ProfileForm("S-215", cardInputs),
+                ProfileForm("S-216", cardInputs),
                 form(
                     "S-284",
                     money("charity-amount").needed,
@@ -107,10 +123,21 @@ internal object ProfileForms {
                     text("statement-end").needed,
                     choice("export-format").needed,
                 ),
-                ProfileForm("S-119", secureSecrets),
-                ProfileForm("S-120", listOf(text("secure-number")) + secureSecrets),
+                ProfileForm("S-119", secureInputs),
+                ProfileForm("S-120", listOf(text("secure-number")) + secureInputs),
                 ProfileForm("S-118", noLoginBlock),
                 ProfileForm("S-122", noLoginBlock),
+                form("S-135", *pinFields()),
+                form("S-141", *pinFields()),
+                form(
+                    "S-065",
+                    mockInput("field-current", "رمز فعلی"),
+                    mockInput("field-new", "رمز جدید"),
+                    mockInput("field-retype", "تکرار رمز جدید"),
+                    FormField("field-username", "text", description = "نام کاربری جدید"),
+                    FormField("field-mobile", "text", description = "شماره تلفن همراه جدید"),
+                    FormField("field-email", "text", description = "ایمیل"),
+                ),
                 ProfileForm("S-124", cardRequestSource),
                 ProfileForm("S-127", cardRequestSource),
                 form("S-129", choice("address").needed),

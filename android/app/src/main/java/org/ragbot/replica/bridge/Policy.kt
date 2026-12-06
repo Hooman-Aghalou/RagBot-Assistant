@@ -2,15 +2,15 @@ package org.ragbot.replica.bridge
 
 import org.ragbot.replica.EdgeKind
 import org.ragbot.replica.FormField
+import org.ragbot.replica.ProfileForms
 import org.ragbot.replica.ReplicaGraph
 import org.ragbot.replica.ReplicaProfile
 
 /*
  * Rule 4 in code: decides what the executor may touch.
  * Called by Actions before every tap and every typed value, and by Executor before a command runs.
- * This is an allow-list. A control is touched only if an exported edge or a non-secret form field
- * names it, and anything on the user-only list is refused even if a list names it by mistake.
- * It must never gain an exception for confirm, submit, pay, PIN, OTP, password or CVV2.
+ * Taps use exported edges and ordinary form pickers. Masked mock inputs allow typing only.
+ * The user-only list takes precedence over every operation.
  */
 internal object Policy {
     private val exportedTags =
@@ -28,6 +28,12 @@ internal object Policy {
     fun matches(pattern: String, tag: String) =
         pattern.split("*").joinToString(".*") { Regex.escape(it) }.toRegex().matches(tag)
 
+    /** A form wildcard is the current row position and its stable draft ID. */
+    private fun fieldMatches(pattern: String, tag: String): Boolean {
+        val regex = pattern.split("*").joinToString("[0-9]+-[0-9]+") { Regex.escape(it) }
+        return Regex(regex).matches(tag)
+    }
+
     /** True when [tag] is on the profile's list of actions only the user may perform. */
     fun isUserOnly(tag: String) = ReplicaProfile.userOnlyActions.any { matches(it, tag) }
 
@@ -35,9 +41,10 @@ internal object Policy {
     fun isSafeKey(key: String) = safeKey.matches(key)
 
     /** The fillable field [ref] of [form], or null when it is unknown or only the user's. */
-    fun fillable(form: String, ref: String): FormField? {
-        val field = forms[form]?.fields?.firstOrNull { matches(it.ref, ref) } ?: return null
-        return field.takeUnless { it.secret || isUserOnly(ref) }
+    fun fillable(form: String, ref: String, inDialog: Boolean = false): FormField? {
+        val fields = if (inDialog) ProfileForms.dialogFields + forms[form]?.fields.orEmpty()
+            else forms[form]?.fields.orEmpty()
+        return fields.firstOrNull { fieldMatches(it.ref, ref) }?.takeUnless { it.secret || isUserOnly(ref) }
     }
 
     /** May the executor tap [tag] on [screen]? Only named controls, and never a user-only one. */
@@ -51,14 +58,20 @@ internal object Policy {
 
     /** True for a field's own control: its picker, or one of its options. */
     private fun opensField(tag: String, screen: String): Boolean {
-        val fields = forms[screen]?.fields.orEmpty().filterNot { it.secret }
+        val fields = forms[screen]?.fields.orEmpty().filterNot { it.secret || it.mockInput }
         return fields.any { field ->
-            tag == field.ref ||
-                tag == "${field.ref}-picker" ||
-                matches("${field.ref}-*", tag)
+            if ("*" in field.ref) {
+                field.type == "choice" && (
+                    fieldMatches(field.ref, tag) ||
+                        (tag.substringAfterLast("-").matches(Regex("[0-9]+")) &&
+                            fieldMatches(field.ref, tag.substringBeforeLast("-")))
+                )
+            } else {
+                tag == field.ref ||
+                    tag == "${field.ref}-picker" ||
+                    matches("${field.ref}-*", tag)
+            }
         }
     }
 
-    /** May the executor type into [ref] on [screen]? */
-    fun mayType(ref: String, screen: String) = !isUserOnly(ref) && fillable(screen, ref) != null
 }

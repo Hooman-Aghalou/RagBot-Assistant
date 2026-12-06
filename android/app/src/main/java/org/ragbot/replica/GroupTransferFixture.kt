@@ -42,6 +42,7 @@ data class GroupTransferDraft(
     val fileKey: String? = null,
     val rejected: List<Long> = emptyList(),
     val second: Boolean = false,
+    val nextRowId: Long = 2,
 ) : Serializable
 
 /** A synthetic sheet: cell text by row, row 0 being the header. Never a device file. */

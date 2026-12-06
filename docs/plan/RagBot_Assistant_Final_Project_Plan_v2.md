@@ -398,6 +398,11 @@ The assistant is allowed to prepare, correct, validate and show a transfer revie
 
 The user-only confirmation handler can call the mock submission endpoint. The assistant adapter has no submit operation. The app must not accept an executor command that dispatches the user-only handler, an alternative alias, a final-confirm deep link or a confirm-screen auto-submit side effect.
 
+On an existing supported mock form the user can dictate synthetic values, including dates, PINs,
+CVV2 and one-time codes. Entry uses the form's normal validation. Synthetic inputs may appear in
+conversation and procedure history. The operation runs only when the user actuates the existing
+verification or submit control.
+
 Reaching a review screen is allowed. Performing the authorization action is not. A rule banning every graph path to a screen containing a confirmation button would also prevent the required manual flow; the test must distinguish assistant operations from human UI events.
 
 ### Task transitions

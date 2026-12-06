@@ -79,7 +79,11 @@ internal class Executor(
     /** Every field must belong to the form and be one the executor may fill. */
     private fun fillProblem(command: Command): String? {
         val form = command.form.orEmpty()
-        val allowed = command.values.keys.all { Policy.fillable(form, it) != null }
+        val inDialog = controls.state().modal != null
+        val allowed = command.values.all { (ref, value) ->
+            val field = Policy.fillable(form, ref, inDialog)
+            field != null && (!field.mockInput || value is FieldValue.Text)
+        }
         return if (allowed && command.values.isNotEmpty()) null else "field_not_fillable"
     }
 

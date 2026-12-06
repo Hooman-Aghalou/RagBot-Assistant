@@ -5,7 +5,7 @@ from a real run on the emulator, shortened where marked.
 
 First the backend plans and asks. Only then does anything move. The task takes three commands,
 `navigate`, `fill_form` and `show_review`, and then it stops. The user reads the review page, enters
-the card secrets and taps confirm.
+the synthetic card fields or dictates them, then taps confirm.
 
 ```mermaid
 sequenceDiagram
@@ -31,14 +31,14 @@ sequenceDiagram
     R-->>P: command: show_review
     P->>E: execute
     E-->>R: result: succeeded, screen S-176
-    U->>E: enters secrets and taps confirm, by hand
+    U->>E: dictates or types synthetic values, then taps confirm
 ```
 
 ## Step 1: the navigator's plan
 
 `Navigator.plan_feature` runs a plain breadth-first search over the profile's edges, from the
 replica's screen to the feature's target. Then it collects what the route needs: each screen's
-required fields, and each edge's selections. Secret fields are never listed. This route has no
+required fields, and each edge's selections. User-only commitments are excluded from the plan. This route has no
 selection, and `S-174` has three required fields.
 
 ```json
@@ -224,8 +224,8 @@ opens the review. On that page the executor stops, and no command can go further
 ```
 
 `review_version` now equals `draft_version`: the review shows exactly the draft that was filled.
-The CVV2, expiry and password fields on this page never appear in an observation. This is the one
-moment the user verifies, and only the user confirms.
+The synthetic CVV2, expiry and password may be filled through `fill_form` on this page. The
+observation reports their presence with empty values. Only the user confirms.
 
 ## Every way it can stop
 
@@ -238,7 +238,7 @@ moment the user verifies, and only the user confirms.
 | `rejected_expired` | `expired` | `expires_at` has passed |
 | `rejected_policy` | `wrong_device`, `wrong_protocol`, `wrong_profile` | The command is not for this app |
 | `rejected_policy` | `unknown_operation`, `unknown_screen` | Not one of the four operations, or not a profile screen |
-| `rejected_policy` | `field_not_fillable` | A secret, consent or unknown field |
+| `rejected_policy` | `field_not_fillable` | A user-only or unknown field |
 | `rejected_policy` | `unknown_argument`, `invalid_argument` | An argument no edge declares, or a key that is not one plain word |
 
 A repeated `command_id` runs nothing. The journal returns the first result.

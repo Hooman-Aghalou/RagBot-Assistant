@@ -1,0 +1,312 @@
+"""Existing graph turns can fill and correct the current replica form without authorizing it."""
+
+import pytest
+from agent_fakes import PROFILE, FakeChat, FakeEmbeddings
+from langgraph.types import Command
+from test_react_loop import StepChat, call
+
+from assistant import replies
+from assistant.agent_nodes import Tools
+from assistant.agent_state import new_request
+from assistant.intent import FeatureIndex
+from assistant.lifecycle import next_input
+from assistant.lookups import FixtureLookups
+from assistant.navigator import Navigator
+from assistant.react_graph import build_agent
+
+
+class CurrentForm:
+    def __init__(self, screen: str, refs: list[str], modal: str | None = None) -> None:
+        self.observation = {
+            "screen": screen,
+            "fields": [{"ref": ref, "value": ""} for ref in refs],
+            "modal": modal,
+        }
+        self.calls: list[tuple[str, dict]] = []
+
+    def send(self, operation: str, arguments: dict) -> dict:
+        assert operation in {"navigate", "fill_form", "show_review"}
+        if operation == "navigate":
+            assert arguments["destination"] == self.observation["screen"]
+        self.calls.append((operation, arguments))
+        if operation == "fill_form":
+            for field in self.observation["fields"]:
+                ref = field["ref"]
+                if ref in arguments["values"] and not ref.startswith(("card-transfer-", "secret-")):
+                    value = arguments["values"][ref]
+                    field["value"] = str(value["value"]) if isinstance(value, dict) else value
+        return {"outcome": "succeeded", "observation": self.observation}
+
+
+@pytest.mark.parametrize("agent", ["workflow", "react"])
+def test_dictated_cvv_expiry_and_correction_stay_on_the_card_transfer_review(agent: str) -> None:
+    form = CurrentForm("S-176", ["card-transfer-cvv2", "card-transfer-expiry"])
+    chat = FakeChat(
+        [{"card-transfer-cvv2": "12", "card-transfer-expiry": "8/1407"}, {"card-transfer-cvv2": "19"}]
+    )
+    navigator = Navigator(PROFILE)
+    graph = build_agent(
+        Tools(
+            chat,
+            FeatureIndex(PROFILE["features"], FakeEmbeddings()),
+            navigator,
+            FixtureLookups(),
+            form,
+            lambda: form.observation["screen"],
+            observed=lambda: form.observation,
+        ),
+        agent,
+    )
+    config = {"configurable": {"thread_id": "voice-entry"}}
+    start = new_request("voice-entry", "") | {
+        "task_state": "ready_for_user",
+        "report": {"state": "review", "steps": [{"screen": "S-176"}]},
+    }
+    words = "سی وی وی صفر یک دو و تاریخ انقضا ماه هشت سال هزار و چهارصد و هفت"
+    result = graph.invoke(start | next_input(start, "voice-entry", words), config)
+    assert result["turns"][-1]["text"] == words
+    assert result["reply"] == replies.REVIEW_OPEN
+    correction = "نه، سی وی وی صفر یک نه"
+    result = graph.invoke(next_input(result, "voice-entry", correction), config)
+    assert result["report"]["state"] == "review"
+    assert result["turns"][-1]["text"] == correction
+    assert form.calls == [
+        (
+            "fill_form",
+            {"form": "S-176", "values": {"card-transfer-cvv2": "012", "card-transfer-expiry": "0807"}},
+        ),
+        ("show_review", {}),
+        ("fill_form", {"form": "S-176", "values": {"card-transfer-cvv2": "019"}}),
+        ("show_review", {}),
+    ]
+    assert result["report"]["steps"][-2]["arguments"]["values"] == {"card-transfer-cvv2": "019"}
+    result = graph.invoke(next_input(result, "voice-entry", "تایید کن"), config)
+    assert result["reply"] == replies.CONFIRM_BY_TOUCH
+    assert len(form.calls) == 4
+
+
+@pytest.mark.parametrize(
+    ("screen", "ref", "words", "read", "expected", "modal"),
+    [
+        ("S-135", "secret-new", "پین جدید صفر یک دو سه", "123", "0123", None),
+        ("S-135", "otp-code", "کد تایید صفر پنج چهار سه دو", "5432", "05432", "otp-code"),
+        ("S-027", "login-password", "رمز ورود SampleMock وارد کن", "SampleMock", "SampleMock", None),
+        ("S-027", "login-username", "نام کاربری SampleMock وارد کن", "SampleMock", "SampleMock", None),
+        ("S-181", "schedule-start", "تاریخ شروع ۱۴۰۵/۹/۱ وارد کن", "۱۴۰۵/۹/۱", "1405/09/01", None),
+    ],
+)
+def test_current_form_text_categories(screen, ref, words, read, expected, modal) -> None:
+    app = CurrentForm(screen, [ref], modal)
+    graph = build_agent(
+        Tools(
+            FakeChat([{ref: read}]),
+            FeatureIndex(PROFILE["features"], FakeEmbeddings()),
+            Navigator(PROFILE),
+            FixtureLookups(),
+            app,
+            lambda: screen,
+            observed=lambda: app.observation,
+        ),
+        "workflow",
+    )
+    result = graph.invoke(new_request("voice-entry", words), {"configurable": {"thread_id": "voice-entry"}})
+    assert result["report"]["state"] == "arrived"
+    assert app.calls == [("fill_form", {"form": screen, "values": {ref: expected}})]
+
+
+def graph_for(agent, form, answers, lookups=None):
+    chat = StepChat(answers) if agent == "react" else FakeChat(answers)
+    return build_agent(
+        Tools(
+            chat,
+            FeatureIndex(PROFILE["features"], FakeEmbeddings()),
+            Navigator(PROFILE),
+            lookups or FixtureLookups(),
+            form,
+            lambda: form.observation["screen"],
+            observed=lambda: form.observation,
+        ),
+        agent,
+    )
+
+
+@pytest.mark.parametrize("agent", ["workflow", "react"])
+def test_named_date_correction_updates_the_open_task_and_given_values(agent):
+    ref = "schedule-start"
+    form = CurrentForm("S-181", [ref])
+    graph = graph_for(agent, form, [{ref: "۱۴۰۵/۹/۲"}])
+    config = {"configurable": {"thread_id": "date-correction"}}
+    start = new_request("date-correction", "شروع از ۱۴۰۵/۹/۱") | {
+        "task_state": "ready_for_user",
+        "plan": {
+            "requirements": [{"ref": ref, "kind": "field", "screen": "S-181"}],
+        },
+        "values": {ref: "1405/09/01"},
+        "given": {ref: "1405/09/01"},
+        "report": {"state": "review", "steps": [{"screen": "S-181"}]},
+    }
+    text = "تاریخ شروع ۱۴۰۵/۹/۲ را وارد کن"
+    result = graph.invoke(start | next_input(start, "date-correction", text), config)
+    assert result["values"] == result["given"] == {ref: "1405/09/02"}
+    assert result["messages"][-1] == text
+    assert form.calls == [
+        ("fill_form", {"form": "S-181", "values": {ref: "1405/09/02"}}),
+        ("show_review", {}),
+    ]
+
+
+@pytest.mark.parametrize("agent", ["workflow", "react"])
+def test_named_fields_with_one_null_require_both_values_before_filling(agent):
+    form = CurrentForm("S-176", ["card-transfer-cvv2", "card-transfer-expiry"])
+    graph = graph_for(agent, form, [{"card-transfer-cvv2": "012", "card-transfer-expiry": None}])
+    config = {"configurable": {"thread_id": "incomplete-values"}}
+    words = "سی وی وی صفر یک دو و تاریخ انقضا را وارد کن"
+    result = graph.invoke(new_request("incomplete-values", words), config)
+    assert "CVV2" in result["reply"]
+    assert "تاریخ انقضا" in result["reply"]
+    assert result["report"] is None
+    assert form.calls == []
+
+
+@pytest.mark.parametrize("agent", ["workflow", "react"])
+def test_pending_question_survives_two_optional_edits_without_replaying_them(agent):
+    form = CurrentForm("S-187", ["group-withdraw-id"])
+    navigator = Navigator(PROFILE)
+    feature = next(item for item in PROFILE["features"] if item["intent"] == "group_transfer")
+    planned = navigator.plan_feature("S-187", feature).as_json()
+    graph = graph_for(agent, form, [{"group-withdraw-id": "0123"}, {"group-withdraw-id": "0124"}])
+    config = {"configurable": {"thread_id": "pending-field"}}
+    seed = new_request("pending-field", "انتقال گروهی") | {
+        "plan": planned,
+        "task_state": "preparing",
+        "missing": ["group-source"],
+        "question": "حساب مبدا مشخص نشده است.",
+        "options": [{"ref": "group-source=account-1", "label": "حساب نمونه"}],
+        "report": {"state": "waiting", "steps": [], "waiting_for": ["group-source"]},
+    }
+    if agent == "react":
+        seed["steps"] = [call("ask_user", question="؟")]
+    graph.update_state(config, seed, as_node="advance" if agent == "workflow" else "think")
+    first = graph.invoke(None, config)["__interrupt__"][0].value
+    for value in ("0123", "0124"):
+        result = graph.invoke(Command(resume=f"شناسه برداشت {value} وارد کن"), config)
+        pending = result["__interrupt__"][0].value
+        assert pending["question"] == f"{replies.FORM_VALUES_ENTERED}\n{first['question']}"
+        assert pending["options"] == first["options"]
+        assert pending["fields"] == first["fields"] == ["group-source"]
+        assert result["missing"] == ["group-source"]
+    assert form.calls == [
+        ("fill_form", {"form": "S-187", "values": {"group-withdraw-id": value}}) for value in ("0123", "0124")
+    ]
+    assert len(result["report"]["steps"]) == 2
+    assert graph.invoke(Command(resume="cancel"), config)["task_state"] == "cancelled"
+    assert len(form.calls) == 2
+
+
+class SampleAccountLookups(FixtureLookups):
+    def records(self, lookup: str) -> list[dict]:
+        rows = super().records(lookup)
+        if lookup == "accounts":
+            return [row | {"type": "حساب نمونه"} if row["key"] == "account-1" else row for row in rows]
+        return rows
+
+
+@pytest.mark.parametrize("agent", ["workflow", "react"])
+def test_combined_pending_answer_fills_optional_once_and_advances_through_lookup(agent):
+    form = CurrentForm("S-187", ["group-source", "group-total", "group-withdraw-id"])
+    navigator = Navigator(PROFILE)
+    feature = next(item for item in PROFILE["features"] if item["intent"] == "group_transfer")
+    planned = navigator.plan_feature("S-187", feature).as_json() | {
+        "intent": "group_transfer",
+        "start": "S-187",
+        "preset": [],
+        "when": [None, []],
+    }
+    answers = [{"group-withdraw-id": "0123"}]
+    if agent == "react":
+        answers.append(call("open_review"))
+    graph = graph_for(agent, form, answers, SampleAccountLookups())
+    config = {"configurable": {"thread_id": "combined-answer"}}
+    seed = new_request("combined-answer", "انتقال گروهی ۵۰ هزار ریال") | {
+        "plan": planned,
+        "task_state": "preparing",
+        "values": {"group-total": {"value": 50000, "unit": "IRR"}},
+        "missing": ["group-source"],
+        "report": {"state": "waiting", "steps": [], "waiting_for": ["group-source"]},
+    }
+    if agent == "react":
+        seed["steps"] = [call("ask_user", question="؟")]
+    graph.update_state(config, seed, as_node="advance" if agent == "workflow" else "think")
+    pending = graph.invoke(None, config)["__interrupt__"][0].value
+    assert pending["fields"] == ["group-source"]
+    assert any("حساب نمونه" in item["label"] for item in pending["options"])
+
+    words = "حساب مبدا را حساب نمونه انتخاب کن و شناسه برداشت 0123 وارد کن"
+    result = graph.invoke(Command(resume=words), config)
+
+    assert "__interrupt__" not in result
+    assert result["task_state"] == "ready_for_user"
+    assert result["values"]["group-source"] == "account-1"
+    assert result["missing"] == []
+    assert result["messages"].count(words) == 1
+    assert sum(line["text"] == words for line in result["turns"]) == 1
+    assert form.calls == [
+        ("fill_form", {"form": "S-187", "values": {"group-withdraw-id": "0123"}}),
+        ("navigate", {"destination": "S-187"}),
+        (
+            "fill_form",
+            {
+                "form": "S-187",
+                "values": {"group-source": "account-1", "group-total": {"value": 50000, "unit": "IRR"}},
+            },
+        ),
+        ("show_review", {}),
+    ]
+    assert [step["arguments"]["values"] for step in result["report"]["steps"] if step.get("form_entry")] == [
+        {"group-withdraw-id": "0123"}
+    ]
+
+
+def test_indexed_group_form_demands_one_existing_row_and_keeps_its_exact_control():
+    form = CurrentForm("S-184", ["group-row-0-1-amount", "group-row-1-4-amount", "group-row-1-4-reason"])
+    graph = graph_for(
+        "workflow",
+        form,
+        [{"group-row-1-4-amount": {"value": 50000, "unit": "IRR"}, "group-row-1-4-reason": "پرداخت اجاره"}],
+    )
+    config = {"configurable": {"thread_id": "row-field"}}
+    for words in (
+        "مبلغ را ۵۰ هزار ریال وارد کن",
+        "مبلغ ردیف اول و ردیف دوم را ۵۰ هزار ریال وارد کن",
+        "مبلغ ردیف ۱ و ۲ را ۵۰ هزار ریال وارد کن",
+        "مبلغ ردیف ۱ تا ۲ را ۵۰ هزار ریال وارد کن",
+    ):
+        result = graph.invoke(new_request("row-field", words), config)
+        assert result["reply"] == replies.FORM_ROW_NEEDED
+    result = graph.invoke(new_request("row-field", "مبلغ ردیف پنجم را ۵۰ هزار ریال وارد کن"), config)
+    assert "ردیف 5" in result["reply"]
+    assert form.calls == []
+    words = "مبلغ ردیف دوم را ۵۰ هزار ریال و علت انتقال را پرداخت اجاره وارد کن"
+    result = graph.invoke(new_request("row-field", words), config)
+    assert result["reply"] == replies.FORM_VALUES_ENTERED
+    assert form.calls == [
+        (
+            "fill_form",
+            {
+                "form": "S-184",
+                "values": {
+                    "group-row-1-4-amount": {"value": 50000, "unit": "IRR"},
+                    "group-row-1-4-reason": "0",
+                },
+            },
+        )
+    ]
+
+
+def test_repeat_pin_label_does_not_also_target_the_new_pin():
+    form = CurrentForm("S-135", ["secret-new", "secret-retype"])
+    graph = graph_for("workflow", form, [{"secret-retype": "0123"}])
+    config = {"configurable": {"thread_id": "repeat-pin"}}
+    result = graph.invoke(new_request("repeat-pin", "تکرار پین جدید صفر یک دو سه"), config)
+    assert result["reply"] == replies.FORM_VALUES_ENTERED
+    assert form.calls == [("fill_form", {"form": "S-135", "values": {"secret-retype": "0123"}})]

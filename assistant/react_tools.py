@@ -427,13 +427,20 @@ class ReactTools:
         shown = "\n".join(part for part in (state["lead"], question) if part)
         fields = [item["ref"] for item in wanted if item["kind"] == "field"]
         pending = {"question": shown, "options": options, "fields": fields, "task_state": asked["task_state"]}
-        answer, kind, turns = self.asked(state, pending, question)
+        answer, kind, turns, edit = self.asked(state, pending, question, wanted=wanted)
+        entry = {}
+        if edit is not None:
+            entry, answers_pending = edit
+            if not answers_pending:
+                return {"ask_again": True}, moved(state, "clarifying") | entry
+            state = state | entry
+            turns = state["turns"]
         task = state | asked
         refs = [option["ref"] for option in options]
         if kind in ("cancel", "only_looking"):
             reply = replies.CANCELLED_OPEN if state["report"] else replies.CANCELLED  # the app moved
             return {"answer": "cancel"}, asked | moved(task, "cancelled") | {"reply": reply, "turns": turns}
-        update = asked | moved(task, "resolving") | {"turns": turns}
+        update = asked | moved(task, "resolving") | {"turns": turns} | entry
         picked = None
         if answer in refs:
             picked = tuple(answer.split("=", 1))
@@ -455,24 +462,30 @@ class ReactTools:
         item = next(item for item in wanted if item["ref"] == ref)
         return {"picked": {ref: self.label(item, key)}} | self.next_step(state | update), update
 
-    def asked(self, state: AgentState, pending: dict, bare: str) -> tuple[str, str | None, list[dict]]:
+    def asked(
+        self, state: AgentState, pending: dict, bare: str, *, wanted: list[dict] | None = None
+    ) -> tuple[str, str | None, list[dict], tuple[dict, bool] | None]:
         """Asks the question and waits. A typed secret or confirm request is refused at once and the
         question (bare, without a reply said before it) asked again with the refusal first, so the
         model never reads it. Returns the answer, the fast path's reading of it (None for a picked
-        option or words for the model), and the history with the question and each typed answer, a
-        secret replaced so no prompt ever has it."""
+        option or words for the model) and the conversation history. A named optional form edit
+        returns its update so the caller can checkpoint it before asking again."""
         refs = [option["ref"] for option in pending["options"]]
         turns, lead = state["turns"], None
         while True:
             question = "\n".join(part for part in (lead, pending["question"]) if part)
             answer = interrupt(pending | {"question": question})
             if answer in refs:
-                return answer, ("cancel" if answer == CANCEL["ref"] else None), turns
+                return answer, ("cancel" if answer == CANCEL["ref"] else None), turns, None
+            if wanted is not None:
+                edit = self.nodes.pending_form_entry(state | {"turns": turns}, question, answer, wanted)
+                if edit is not None:
+                    return answer, None, turns, edit
             kind = fast(answer)
             said = replies.REMOVED if kind == "secret" else answer
             turns = kept(turns, line("assistant", masked(question)), line("user", said))
             if kind not in REFUSALS:
-                return answer, kind, turns
+                return answer, kind, turns, None
             pending = pending | {"question": bare}
             lead = REFUSALS[kind]
 
@@ -558,7 +571,7 @@ class ReactTools:
         question = replies.SWITCH.format(old=old, new=self.nodes.features[feature]["title"])
         options = [replies.SWITCH_YES, replies.SWITCH_NO, CANCEL]
         pending = {"question": question, "options": options, "fields": [], "task_state": state["task_state"]}
-        answer, kind, turns = self.asked(state, pending, question)
+        answer, kind, turns, _ = self.asked(state, pending, question)
         words = plain(answer).strip(" .!؟?،,")
         if kind in ("cancel", "only_looking"):
             return {"switch": "cancel"}, self.cancelled(state) | {"turns": turns}
@@ -578,7 +591,7 @@ class ReactTools:
         options = [{"ref": intent, "label": self.nodes.features[intent]["title"]} for intent in shown]
         question = "\n".join(part for part in (state["lead"], replies.NOT_SURE) if part)
         pending = {"question": question, "options": options + [CANCEL], "fields": []}
-        answer, kind, turns = self.asked(
+        answer, kind, turns, _ = self.asked(
             state, pending | {"task_state": state["task_state"]}, replies.NOT_SURE
         )
         update = {"turns": turns, "lead": None}

@@ -3,7 +3,7 @@
 Called by task_runner, graph_tasks and the profile check in tools/project_checks.py. Plain
 breadth-first search over the profile's edges, with no LLM and no app. It uses the standard
 library only, so the check can import it. It never plans over a user-only action, and it never
-lists a secret field as a requirement.
+lists user-only commitments as requirements.
 """
 
 from collections import deque
@@ -109,6 +109,7 @@ class Navigator:
         self.edges = [edge for edge in self.all_edges if not self.crosses_user_only(edge)]
         self.forms = {form["id"]: form["fields"] for form in profile["forms"]}
         self.features = profile["features"]
+        self.dialog_fields = profile.get("dialog_fields", [])
 
     def is_user_only(self, tag: str) -> bool:
         """True when tag is on the profile's list of actions only the user may perform."""
@@ -139,6 +140,11 @@ class Navigator:
         if start == HOME:
             raise NoRoute(target)
         return [{"from": start, "to": HOME, "action": BACK}, *self.route(HOME, target)]
+
+    def visible_fields(self, screen: str, modal: str | None) -> list[dict]:
+        """Profile fields the current window may contain. The observation identifies its controls."""
+        fields = self.forms.get(screen, []) + (self.dialog_fields if modal else [])
+        return [field for field in fields if not field.get("secret") and not self.is_user_only(field["ref"])]
 
     def fields_of(self, screen: str, extra: frozenset[str] = frozenset()) -> tuple[Requirement, ...]:
         """The fields this screen needs, and the optional ones named in extra. Never a secret one."""

@@ -90,9 +90,11 @@ class AssistantDictationTest {
         ui.waitUntil(5_000) { stub.uploads.get() == 1 }
         ui.onNodeWithTag("assistant-cancel").assertDoesNotExist()
         text.performTextReplacement("لطفاً برای")
+        stub.transcript = "سی وی وی ۰۱۲ و تاریخ انقضا ۰۸/۱۴۰۷"
         stub.releaseReplies = true
-        ui.waitUntil(5_000) { AssistantPanelState.draft == "لطفاً برای رضا" }
-        text.assertIsFocused().assertTextContains("لطفاً برای رضا")
+        val expected = "لطفاً برای ${stub.transcript}"
+        ui.waitUntil(5_000) { AssistantPanelState.draft == expected }
+        text.assertIsFocused().assertTextContains(expected)
         ui.onNodeWithTag("assistant-cancel").assertIsDisplayed()
         assertTrue("the provider received an M4A file field", stub.validUpload)
         assertFalse("the assistant was not asked to send", AssistantPanelState.sending)
@@ -104,7 +106,7 @@ class AssistantDictationTest {
         stub.releaseReplies = true
         ui.waitUntil(5_000) { stub.replies.get() == 2 }
         ui.onNodeWithTag("assistant-bubble").performClick()
-        ui.onNodeWithTag("assistant-text").assertTextContains("لطفاً برای رضا")
+        ui.onNodeWithTag("assistant-text").assertTextContains(expected)
         assertEquals(2, stub.uploads.get())
         ui.waitUntil(5_000) {
             instrumentation.targetContext.cacheDir.listFiles().orEmpty().none {
@@ -169,6 +171,7 @@ private class SpeechStub : Closeable {
     @Volatile var healthy = false
     @Volatile var releaseReplies = false
     @Volatile var validUpload = false
+    @Volatile var transcript = "رضا"
 
     private val worker =
         thread(name = "speech-test-stub") {
@@ -202,7 +205,7 @@ private class SpeechStub : Closeable {
                             replies.incrementAndGet()
                         }
                         val reply =
-                            if (upload) """{"text":"رضا"}"""
+                            if (upload) """{"text":"$transcript"}"""
                             else """{"status":"ok","model_loaded":$healthy}"""
                         val bytes = reply.toByteArray()
                         socket.getOutputStream().apply {

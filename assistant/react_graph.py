@@ -168,9 +168,11 @@ class ReactAgent:
         kind = fast(text)
         turns = kept(state["turns"], line("user", replies.REMOVED if kind == "secret" else text))
         base = reset | {"steps": [], "turns": turns, "said": None, "lead": None}
+        taken = {"messages": state["messages"][:-1] if state["task_state"] in FOLLOW_UP else []}
+        if kind in (None, "secret") and (filled := self.nodes.fill_current(state, text)):
+            return base | taken | {"turns": kept(state["turns"], line("user", text))} | filled
         if kind is None:
             return base
-        taken = {"messages": state["messages"][:-1] if state["task_state"] in FOLLOW_UP else []}
         if kind in REFUSALS:
             return base | taken | {"reply": REFUSALS[kind]}
         return base | taken | self.lifecycle.stopped(state)
@@ -244,6 +246,8 @@ class ReactAgent:
                 step = step | {"arguments": {"values": values}}
         result, update = getattr(self.tools, step["tool"])(state | before, step["arguments"])
         show("act", tool=step["tool"], result=result)
+        if result.get("ask_again"):
+            return before | update
         return before | update | {"steps": state["steps"][:-1] + [step | {"result": result}]}
 
 

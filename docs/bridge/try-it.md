@@ -4,6 +4,19 @@ This page starts the backend, opens the graph page and the viewer, and runs a ta
 node. Run everything on the server, from `/root/projects/assistant`, unless it says
 otherwise.
 
+On a mock card-transfer review, dictate the field name along with the value. For example, say
+«سی وی وی صفر یک دو», then «تاریخ انقضا را وارد کن، ماه هشت، سال هزار و چهارصد و هفت».
+Send each transcript from the existing draft. For a correction, say «سی وی وی را عوض کن، صفر یک نه».
+The review stays open for the user to verify and submit by touch.
+
+For manual group transfer, name one displayed row number with its field, such as
+«مبلغ ردیف دوم را پنجاه هزار ریال وارد کن». Open the row's optional fields before dictating
+them. When the assistant is waiting on a required field, you can name a different visible optional
+field, such as «شناسه برداشت ۰۱۲۳ را وارد کن». The original question and choices stay available.
+You can also answer the question in that turn by naming the pending field, for example
+«حساب مبدا را حساب نمونه انتخاب کن و شناسه برداشت ۰۱۲۳ را وارد کن».
+If a message names several fields, provide every value in that message before the form is updated.
+
 ## 1. Start the emulator
 
 Skip this if it is already running. Check with `adb devices`.

@@ -13,6 +13,7 @@ import java.util.UUID
  */
 internal object AssistantPanelState {
     var available by mutableStateOf(false) // the bridge loop is on: a debug build with the flag file
+    var formDialog by mutableStateOf(false)
     var open by mutableStateOf(false)
     var conversationId by mutableStateOf(UUID.randomUUID().toString())
     var history by mutableStateOf(PanelHistory())

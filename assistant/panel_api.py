@@ -76,11 +76,20 @@ def agent_steps(chat: AgentChat) -> list[dict]:
     workflow's nodes (what each does, and the task state after it)."""
     config = {"configurable": {"thread_id": chat.conversation_id}}
     values = chat.graph.get_state(config).values
+    entries = [
+        {
+            "thought": "ورود مقدار در فرم باز",
+            "action": "fill_form",
+            "result": brief(step["arguments"]["values"]),
+        }
+        for step in (chat.report or {}).get("steps", [])
+        if step.get("form_entry")
+    ]
     if "steps" in values:
         return [
             {"thought": masked(step["thought"]), "action": step["tool"], "result": brief(step.get("result"))}
             for step in values["steps"]
-        ]
+        ] + entries
     found = []
     after = None  # the checkpoint written after a node: newest first, so it comes before its node's
     for checkpoint in chat.graph.get_state_history(config):
@@ -91,7 +100,7 @@ def agent_steps(chat: AgentChat) -> list[dict]:
         if checkpoint.metadata.get("source") == "input":
             break  # the request's first checkpoint
         after = checkpoint
-    return found[::-1]
+    return found[::-1] + entries
 
 
 def build_panel_router(chats: Chats, session: Callable[..., str] = development_session) -> APIRouter:

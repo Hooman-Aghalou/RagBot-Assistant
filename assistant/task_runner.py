@@ -4,7 +4,7 @@ value is known, it can also go only as far as the values allow (advance).
 Called by graph_tasks, and by tests with a fake bridge. Scripted, with no LLM. It resolves every
 value before the app moves, checks each page from the observation, and stops with a plain reason
 on any mismatch. It only ever sends navigate, fill_form and show_review. It never confirms, and
-it fills nothing the plan does not list, so a secret field can never be sent.
+it fills only the fields listed in an allowed leg.
 """
 
 from dataclasses import asdict, dataclass, field
@@ -14,7 +14,7 @@ from assistant.lookups import Ambiguous, FixtureLookups, LookupUnavailable, NotF
 from assistant.navigator import Leg, Navigator, Plan, Requirement
 from assistant.steps import show
 
-PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
+PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 NO_REVIEW = "no_review_here"
 MISSING_CHOICE = "missing_argument"  # navigate went as far as a row choice it was not given
 
@@ -197,7 +197,10 @@ class TaskRunner:
 
     def command(self, operation: str, arguments: dict, report: TaskReport) -> dict:
         """Sends one command and records it and its result for the side panel."""
-        show(f"send {operation}", arguments=arguments)
+        show(
+            f"send {operation}",
+            arguments=list(arguments["values"]) if operation == "fill_form" else arguments,
+        )
         result = self.bridge.send(operation, arguments)
         seen = result["observation"]
         answer = {"outcome": result["outcome"], "screen": seen["screen"], "fields": seen["fields"]}
@@ -247,7 +250,17 @@ class TaskRunner:
         if result["outcome"] != "succeeded" or seen["screen"] != leg.screen:
             raise TaskStopped(f"فرم {leg.screen} پر نشد: {why(result)}")
         shown = {item["ref"]: item["value"] for item in seen["fields"]}
-        wrong = [item.ref for item in leg.fields if not shows(item, sent[item.ref], shown.get(item.ref))]
+        masked_fields = {
+            field["ref"]
+            for field in self.navigator.visible_fields(leg.screen, seen.get("modal"))
+            if field.get("mock_input")
+        }
+        wrong = [
+            item.ref
+            for item in leg.fields
+            if item.ref not in masked_fields and not shows(item, sent[item.ref], shown.get(item.ref))
+        ]
+        wrong.extend(item.ref for item in leg.fields if item.ref in masked_fields and item.ref not in shown)
         if wrong:
             raise TaskStopped(f"مقدار این فیلدها روی صفحه درست نیست: {wrong}")
         show("fields checked", shown=shown)

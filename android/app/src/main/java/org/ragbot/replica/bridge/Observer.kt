@@ -2,13 +2,14 @@ package org.ragbot.replica.bridge
 
 import org.ragbot.replica.BuildConfig
 import org.ragbot.replica.HomeDestinations
+import org.ragbot.replica.ProfileForms
 import org.ragbot.replica.ReplicaProfile
 import org.ragbot.replica.latinDigits
 
 /*
  * Builds the observation of contracts/schemas/observation.schema.json.
  * Called by Executor for every result, and by CommandPoller to report the app's state.
- * The version rises on every visible change. A secret field is never read, not even masked.
+ * Masked mock inputs are identified by their visible controls, without revealing their values.
  */
 internal class Observer(private val controls: Controls) {
     private var version = 0L
@@ -31,7 +32,7 @@ internal class Observer(private val controls: Controls) {
                 draftCount += 1
                 ObservedDraft("draft-$draftCount", 1, 0)
             } else current.copy(draft_version = current.draft_version + 1)
-        draftFields = fields(controls.state().screen)
+        draftFields = fields(controls.state())
     }
 
     /** Records that the review now shows the draft's current version. */
@@ -42,7 +43,7 @@ internal class Observer(private val controls: Controls) {
     /** A fresh observation. Its version rises only when something visible changed. */
     fun observe(): Observation {
         val state = controls.state()
-        val fields = fields(state.screen)
+        val fields = fields(state)
         trackUserChanges(state.screen, fields)
         val fresh =
             Observation(
@@ -77,19 +78,34 @@ internal class Observer(private val controls: Controls) {
         }
     }
 
-    /** The current form's non-secret fields, masked. */
-    private fun fields(screen: String): List<ObservedField> {
-        val form = ReplicaProfile.forms.firstOrNull { it.id == screen } ?: return emptyList()
-        return form.fields
-            .filterNot { it.secret || "*" in it.ref }
-            .mapNotNull { field -> shown(field.ref)?.let { ObservedField(field.ref, mask(it)) } }
+    /** The current window's visible fields. Masked mock inputs report an empty value. */
+    private fun fields(state: ScreenState): List<ObservedField> {
+        val form = ReplicaProfile.forms.firstOrNull { it.id == state.screen }
+        val fields = form?.fields.orEmpty() + if (state.modal != null) ProfileForms.dialogFields else emptyList()
+        return fields.filterNot { it.secret }.flatMap { field ->
+            val refs =
+                if ("*" in field.ref)
+                    controls.withPrefix(field.ref.substringBefore("*")).mapNotNull { control ->
+                        control.tag.takeIf { Policy.fillable(state.screen, it) == field }
+                    }
+                else listOf(field.ref)
+            refs.mapNotNull { ref ->
+                val value =
+                    if (field.mockInput) controls.find(ref)?.takeIf { it.editable }?.let { "" }
+                    else shown(ref, field.type == "choice")
+                value?.let { ObservedField(ref, mask(it)) }
+            }
+        }
     }
 
     /** A field's text, its picker's text, or the key of its selected option. */
-    private fun shown(ref: String): String? {
+    private fun shown(ref: String, choice: Boolean): String? {
         val control = controls.find(ref) ?: controls.find("$ref-picker")
         if (control != null) return if (control.password) null else control.text
-        return controls.withPrefix("$ref-").firstOrNull { it.selected }?.tag?.removePrefix("$ref-")
+        val options = controls.withPrefix("$ref-")
+        val selected = options.firstOrNull { it.selected }
+        if (selected != null) return selected.tag.removePrefix("$ref-")
+        return if (choice && options.any { it.enabled && it.clickable }) "" else null
     }
 
     companion object {

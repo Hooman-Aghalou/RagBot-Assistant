@@ -5,8 +5,8 @@ question). The router is one model call, held to a schema: it says what the newe
 (an answer, a correction, a new task, chat, only looking, or a cancel), and for a new task writes it
 as one standalone request. Code acts on that. The rewrite guard keeps a rewrite only when every
 amount, number and record name in it is the user's own, so a rewrite can drop a reference but
-never invent a value. Every prompt is masked, and a secret never reaches one: the fast path in
-lifecycle.py replaced it in the history before. The chat reply is the model's own short answer to
+never invent a value. General conversation prompts mask long identifiers. The named mock form
+reader handles its inputs before the router. The chat reply is the model's own short answer to
 chat (CF-3); code replaces any reply with a number, an amount or a claim that something was done.
 """
 

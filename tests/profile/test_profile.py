@@ -85,8 +85,8 @@ def test_edge_matching_a_user_only_pattern_fails(checkout: Path):
 
 def test_secret_required_slot_fails(checkout: Path):
     def change(profile: dict) -> None:
-        feature = next(f for f in profile["features"] if f["intent"] == "card_balance")
-        feature["required_slots"] = ["secure-cvv2"]
+        feature = next(f for f in profile["features"] if f["intent"] == "credit_product")
+        feature["required_slots"] = ["svc-agree"]
 
     edit(checkout, change)
     assert any("fillable slots" in f for f in failures(checkout))

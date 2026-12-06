@@ -16,6 +16,10 @@ MODEL_FAILED = "ارتباط با مدل زبانی برقرار نشد؛ کار
 NOT_POSSIBLE = "دستیار مجاز نیست به این صفحه برود؛ این کار را خودتان انجام دهید."
 REVIEW_OPEN = "صفحه بازبینی باز است. آن را بررسی کنید و اگر درست بود، خودتان تأیید کنید."
 FORM_FILLED = "فرم پر شد. آن را بررسی کنید و خودتان ادامه دهید."
+FORM_VALUES_ENTERED = "مقدار در فرم وارد شد."
+FORM_VALUE_NEEDED = "برای ورود مقادیر، این فیلدها را دوباره با هم بگویید: {fields}"
+FORM_ROW_NEEDED = "شماره یک ردیف و نام فیلد را بگویید؛ مثلاً مبلغ ردیف دوم."
+FORM_ROW_FIELD_MISSING = "فیلد «{field}» در ردیف {row} در فرم باز در دسترس نیست."
 PAGE_OPEN = "صفحه «{title}» باز شد."
 FAILED = "انجام نشد: {reason}"
 NOT_FOUND = "«{text}» پیدا نشد."
@@ -109,5 +113,6 @@ def ready(report: dict, requirements: list[dict], lookups: FixtureLookups) -> st
     lines = [
         f"{wanted[ref]['description'] or ref}: {shown(value, wanted[ref], lookups)}"
         for ref, value in sent.items()
+        if ref in wanted
     ]
     return question(REVIEW_OPEN if report["state"] == "review" else FORM_FILLED, lines)

@@ -41,6 +41,9 @@ internal interface Controls {
     /** Replaces the text through the field's own change handler, as typing would. */
     fun setText(tag: String, text: String)
 
+    /** Compares a synthetic input locally without exposing it through the observation. */
+    fun matchesText(tag: String, text: String): Boolean = find(tag)?.text == text
+
     /** Presses Android Back. */
     fun back()
 }

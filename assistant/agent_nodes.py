@@ -17,6 +17,7 @@ from langgraph.types import interrupt
 from assistant import replies
 from assistant.agent_state import AgentState, moved
 from assistant.conversation import Conversation, kept, line
+from assistant.form_entry import fill_current, named_fields
 from assistant.intent import KNOWLEDGE, NOT_SURE, FeatureIndex, choose
 from assistant.lifecycle import AFTER_STOP, CANCEL, StoppableBridge, fast, wants_cancel
 from assistant.lookups import Candidate, FixtureLookups, LookupUnavailable, plain, source_of, typed
@@ -43,6 +44,7 @@ class Tools:
     bridge: Bridge
     screen: Callable[[], str]  # where the app is now
     stopped: Callable[[], bool] = lambda: False  # true once the user cancelled a running task
+    observed: Callable[[], dict | None] = lambda: None
 
 
 def plan_for(navigator: Navigator, start: str, feature: dict, values: dict | None = None) -> Plan:
@@ -61,6 +63,74 @@ class Nodes:
         self.tools = tools
         self.features = {item["intent"]: item for item in tools.navigator.features}
         self.conversation = Conversation(tools.chat, tools.lookups)
+
+    def fill_current(
+        self, state: AgentState, text: str, *, pending: frozenset[str] | None = None
+    ) -> dict | None:
+        """A named value for the current mock form, before treating the turn as a new task."""
+        if not self.tools.navigator.dialog_fields:
+            return None
+        seen = self.tools.observed()
+        if seen is None:
+            return None
+        previous = state["report"]
+        _, choices = when(state["values"])
+        update = fill_current(
+            seen,
+            text,
+            chat=self.tools.chat,
+            navigator=self.tools.navigator,
+            lookups=self.tools.lookups,
+            bridge=self.tools.bridge,
+            stopped=self.tools.stopped,
+            previous=previous,
+            pending=pending,
+            choice_options=choices,
+        )
+        if not update or "report" not in update or not state["plan"]:
+            return update
+        refs = {
+            item["ref"]
+            for item in state["plan"]["requirements"]
+            if item["screen"] == seen["screen"] and item["kind"] == "field"
+        }
+        steps = update["report"]["steps"][len(previous["steps"]) if previous else 0 :]
+        tracked = {
+            ref: value
+            for step in steps
+            if step.get("form_entry")
+            for ref, value in step["arguments"]["values"].items()
+            if ref in refs
+        }
+        if not tracked:
+            return update
+        messages = state["messages"]
+        if not messages or messages[-1] != text:
+            messages = [*messages, text]
+        return update | {
+            "values": state["values"] | tracked,
+            "given": state["given"] | tracked,
+            "messages": messages,
+        }
+
+    def pending_form_entry(
+        self, state: AgentState, question: str, answer: str, wanted: list[dict]
+    ) -> tuple[dict, bool] | None:
+        """Fill optional values and keep any explicitly named pending field in the answer path."""
+        if fast(answer) not in (None, "secret"):
+            return None
+        entry = self.fill_current(state, answer, pending=frozenset(item["ref"] for item in wanted))
+        if entry is None:
+            return None
+        answers_pending = bool(named_fields(wanted, plain(answer).lower()))
+        # A combined turn joins task messages through normal clarification, once.
+        if answers_pending:
+            entry.pop("messages", None)
+        lead = entry.pop("reply")
+        return entry | {
+            "lead": lead,
+            "turns": kept(state["turns"], line("assistant", masked(question)), line("user", answer)),
+        }, answers_pending
 
     def detect(self, text: str) -> dict:
         """The feature a request means, as understand finds it: TEI's closest, then the chooser."""
@@ -350,13 +420,22 @@ class Nodes:
             label = next(item["label"] for item in options if item["ref"] == answer)
             values = state["values"] | {ref: key}
             return update | {"values": values, "missing": missing, "messages": state["messages"] + [label]}
-        kind, turns = (
-            self.heard(state, shown, answer) if answer != CANCEL["ref"] else ("cancel", state["turns"])
-        )
+        edit = self.pending_form_entry(state, shown, answer, wanted)
+        if edit is not None:
+            entry, answers_pending = edit
+            if not answers_pending:
+                return asking | entry | {"route": "clarify"}
+            state = state | entry
+            update |= entry
+            kind, turns = None, state["turns"]
+        else:
+            kind, turns = (
+                self.heard(state, shown, answer) if answer != CANCEL["ref"] else ("cancel", state["turns"])
+            )
         if kind in REFUSALS:
             return asking | {"turns": turns, "route": "clarify", "lead": REFUSALS[kind]}
         pending = f"«{text}» Options: {' | '.join(item['label'] for item in options)}"
-        away = None if kind else self.elsewhere(state, turns, answer, pending, "clarify")
+        away = None if kind or edit is not None else self.elsewhere(state, turns, answer, pending, "clarify")
         if kind in ("cancel", "only_looking") or (away and away["route"] == "cancel"):
             reply = replies.CANCELLED_OPEN if state["report"] else replies.CANCELLED  # the app moved
             return update | moved(update, "cancelled") | {"reply": reply, "turns": turns}

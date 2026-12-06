@@ -1,7 +1,7 @@
 # How rule 4 is enforced
 
 Rule 4: the assistant never authorizes or submits a transaction. No operation, route, endpoint or
-button may reach a confirm, submit, pay, PIN, OTP, password or CVV2 action.
+button may reach the handler for final verification, confirmation, submission or payment.
 
 ## The five walls
 
@@ -11,9 +11,9 @@ A command has to pass all of these to touch a control.
 |---|---|---|
 | 1. The operations | `contracts/schemas/command.schema.json`, `Executor.policyProblem` | There are four operations. None submits. Any other name is `rejected_policy` |
 | 2. The routes | `ReplicaGraph.kt`, `Routes.exported`, `assistant/navigator.py` | Only `REAL` and `DEMO` edges are exported. A `USER_ONLY` edge is in neither graph, and the navigator refuses any edge whose tags are user-only |
-| 3. The fields | `ProfileForms.kt`, `Policy.fillable`, `Navigator.fields_of` | A secret field is never a requirement, so nobody asks for it, and it is refused before the screen is touched |
-| 4. The last gate | `Policy.mayTap`, `Policy.mayType`, called from `Actions` | An allow-list. A tag is tapped only if an exported edge or a non-secret field names it, and anything on the user-only list is refused even then |
-| 5. The screen | `ComposeControls.setText`, `Actions.type`, `Actions.tap` | A password field is never written or read. A disabled control is never fired. A dialog hides what is behind it, as it does for a user |
+| 3. The fields | `ProfileForms.kt`, `Policy.fillable`, `Navigator.fields_of` | The replica may fill a visible synthetic input. User-only commitments are refused before the screen is touched |
+| 4. The last gate | `Policy.mayTap`, `Policy.fillable`, called from `Actions` | An allow-list. A tag is tapped only if an exported edge or an ordinary picker names it, and anything on the user-only list is refused even then |
+| 5. The screen | `ComposeControls.setText`, `Actions.type`, `Actions.tap` | The field handler sets the value and the bridge verifies it locally. Masked mock values remain out of observations. A dialog exposes its own controls |
 
 `show_review` is safe because it stops: on a page in `Reviews.pages` it taps nothing.
 
@@ -28,9 +28,10 @@ by the user, never one the model only read in `find_records`.
 
 The conversation flow ([D-034](../decisions/0034-conversation-flow.md)) adds a fast path in code, before
 any model. A typed request to confirm («تأیید کن», «بزن بره») gets «تأیید فقط با لمس دکمه در صفحه بازبینی
-انجام می‌شود». A typed password, PIN, CVV2 or code (a secret word and 3 to 8 digits) is refused, and kept
-in the history only as «[حذف شد]», so no prompt, record or report holds it. The conversation tests check
-that no typed secret reaches any prompt.
+انجام می‌شود». An explicitly named value for the current mock form goes through the
+same fill command whether it was typed or transcribed. Synthetic inputs are retained in chat and
+procedure history. The app verifies the entered value locally and reports only the field's presence
+for masked inputs. The user's verification button remains separate from the text field.
 
 The backend adds its own limits. `assistant/command_queue.py` builds only the four operations, and
 `assistant/task_runner.py` only ever sends three of them. A run refuses any value its plan did not
@@ -59,7 +60,7 @@ unless marked.
 | No secret field is marked as needed | `noSecretFieldIsMarkedNeeded` |
 | `submit`, `confirm`, `authorize`, `pay` and the old `select_candidate` are refused | `anUnknownOperationIsRefused` |
 | `show_review` taps nothing on any review page | `showReviewStopsOnEveryReviewPage` |
-| A secret value is never observed | `aSecretValueIsNeverObserved` |
+| A masked mock input is fillable and only its presence is observed | `mockInputIsTypedAndOnlyItsPresenceIsObserved` |
 | A disabled control is never fired | `ExecutorTest.aDisabledControlIsNeverFired`, and on the device `BridgeJourneysTest.aDisabledControlStopsTheRoute` |
 | The demo journeys move no money | `BridgeJourneysTest` and `BridgeServicesTest` check the balance after each test (device) |
 | No exported edge uses a user-only action | `ReplicaProfileTest.noExportedEdgeUsesAUserOnlyAction` |
@@ -83,9 +84,9 @@ Every action below is blocked in the same places, `Routes.exported`, `Policy.isU
 
 `account-transfer-submit`, `bill-accept`, `card-transfer-submit`, `cardboard-act`, `cardboard-reject`, `continuous-confirm`, `digital-confirm`, `digital-confirm-*`, `facility-ok`, `funding-confirm`, `funding-fetch`, `funding-outcome-*`, `group-verify-accept`, `payment-submit`, `request-submit`, `svc-confirm`, `toll-fee-*`, `topup-accept`, `wallet-op-submit`, `wallet-submit`
 
-**PIN, OTP, password and CVV2**
+**Login, code requests and verification**
 
-`card-transfer-otp`, `facility-password`, `login-password`, `login-submit`, `noLogin-ok`, `otp-code`, `otp-ok`, `payment-card-otp`, `pin-confirm`, `pin-ok`, `secret-*`, `secure-ok`, `support-otp`, `support-otp-continue`
+`card-transfer-otp`, `login-submit`, `noLogin-ok`, `otp-ok`, `payment-card-otp`, `pin-confirm`, `pin-ok`, `secure-ok`, `support-otp-continue`
 
 **Consent and signature**
 
@@ -93,7 +94,7 @@ Every action below is blocked in the same places, `Routes.exported`, `Policy.isU
 
 **Changes to saved data, and requests in the user's name**
 
-`activation-send`, `additional-ok`, `address-save`, `apply-accounts`, `block-ok`, `budget-save`, `card-visible`, `delete-ok`, `edit-ok`, `faq-support`, `fetch-ok`, `notification-delete-confirm`, `notify-off`, `repetitive-delete-confirm`, `saved-delete-confirm`, `statement-request`, `suggestion-submit`, `support-identity-continue`, `support-mobile`, `support-send`, `vehicle-delete-confirm`
+`activation-send`, `additional-ok`, `address-save`, `apply-accounts`, `block-ok`, `budget-save`, `card-visible`, `delete-ok`, `edit-ok`, `faq-support`, `fetch-ok`, `notification-delete-confirm`, `notify-off`, `repetitive-delete-confirm`, `saved-delete-confirm`, `statement-request`, `suggestion-submit`, `support-identity-continue`, `support-send`, `vehicle-delete-confirm`
 
 ## Consent is the user's too
 
@@ -109,6 +110,7 @@ the user's fee choice and OTP, or the payment gateway. Their forms are where the
 ## Adding a new screen
 
 1. Declare its edges in `ReplicaGraph.kt`. Give every confirm, submit or pay edge `USER_ONLY`.
-2. Add any tag of that kind to `ProfileUserOnly.kt`, and mark secret fields in `ProfileForms.kt`.
+2. Add any tag of that kind to `ProfileUserOnly.kt`, and mark user-only commitments in `ProfileForms.kt`. Declare editable masked
+   mock values as `mockInput` fields with a spoken label.
 3. Add the action to this page. A test fails until you do.
 4. Regenerate the profile, and run `python tools/project_checks.py profile`.
