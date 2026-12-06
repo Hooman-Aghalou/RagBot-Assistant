@@ -28,6 +28,12 @@ internal object Policy {
     fun matches(pattern: String, tag: String) =
         pattern.split("*").joinToString(".*") { Regex.escape(it) }.toRegex().matches(tag)
 
+    /** A form wildcard is the current row position and its stable draft ID. */
+    private fun fieldMatches(pattern: String, tag: String): Boolean {
+        val regex = pattern.split("*").joinToString("[0-9]+-[0-9]+") { Regex.escape(it) }
+        return Regex(regex).matches(tag)
+    }
+
     /** True when [tag] is on the profile's list of actions only the user may perform. */
     fun isUserOnly(tag: String) = ReplicaProfile.userOnlyActions.any { matches(it, tag) }
 
@@ -38,7 +44,7 @@ internal object Policy {
     fun fillable(form: String, ref: String, inDialog: Boolean = false): FormField? {
         val fields = if (inDialog) ProfileForms.dialogFields + forms[form]?.fields.orEmpty()
             else forms[form]?.fields.orEmpty()
-        return fields.firstOrNull { matches(it.ref, ref) }?.takeUnless { it.secret || isUserOnly(ref) }
+        return fields.firstOrNull { fieldMatches(it.ref, ref) }?.takeUnless { it.secret || isUserOnly(ref) }
     }
 
     /** May the executor tap [tag] on [screen]? Only named controls, and never a user-only one. */
@@ -54,9 +60,17 @@ internal object Policy {
     private fun opensField(tag: String, screen: String): Boolean {
         val fields = forms[screen]?.fields.orEmpty().filterNot { it.secret || it.mockInput }
         return fields.any { field ->
-            tag == field.ref ||
-                tag == "${field.ref}-picker" ||
-                matches("${field.ref}-*", tag)
+            if ("*" in field.ref) {
+                field.type == "choice" && (
+                    fieldMatches(field.ref, tag) ||
+                        (tag.substringAfterLast("-").matches(Regex("[0-9]+")) &&
+                            fieldMatches(field.ref, tag.substringBeforeLast("-")))
+                )
+            } else {
+                tag == field.ref ||
+                    tag == "${field.ref}-picker" ||
+                    matches("${field.ref}-*", tag)
+            }
         }
     }
 

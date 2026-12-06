@@ -251,7 +251,7 @@ private fun GroupManualList(
                                 Text("حذف")
                             }
                     }
-                    GroupRowFields("group-row-$index", row) { changed ->
+                    GroupRowFields("group-row-$index-${row.id}", row) { changed ->
                         onChange(
                             draft.copy(
                                 rows = draft.rows.map { if (it.id == row.id) changed else it }
@@ -272,11 +272,8 @@ private fun GroupManualList(
     }
     Button(
         {
-            onChange(
-                draft.copy(
-                    rows = draft.rows + GroupRow((draft.rows.maxOfOrNull { it.id } ?: 0) + 1)
-                )
-            )
+            val id = maxOf(draft.nextRowId, (draft.rows.maxOfOrNull { it.id } ?: 0) + 1)
+            onChange(draft.copy(rows = draft.rows + GroupRow(id), nextRowId = id + 1))
         },
         Modifier.fillMaxWidth().testTag("group-add"),
         enabled = draft.rows.size < GroupTransferRules.MANUAL_MAX,

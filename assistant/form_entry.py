@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable
 
 from assistant import replies
+from assistant.amounts import WORDS
 from assistant.lifecycle import StoppableBridge
 from assistant.lookups import FixtureLookups, plain
 from assistant.models import Chat, ModelError
@@ -17,6 +18,9 @@ WORD_DIGITS = re.compile(r"(?<!\w)(?:" + "|".join(DIGIT_WORDS) + r")(?!\w)")
 ENTER = re.compile(r"وارد|بنویس|اصلاح|عوض|تغییر|جایگزین|فیلد|بذار|بگذار|بزن|enter|set|change")
 QUESTIONS = re.compile(r"چطور|چگونه|چیست|چیه|کجاست|راهنما")
 ALIASES = {
+    "مبلغ این ردیف": ("مبلغ",),
+    "شبای مقصد": ("شماره شبا",),
+    "علت انتقال": ("بابت",),
     "cvv2": ("cvv", "سی وی وی", "سی وی وی دو"),
     "کد تایید": ("کد تأیید", "کد یکبار مصرف", "کد یک بار مصرف", "کد پیامک", "otp"),
     "پین فعلی": ("رمز فعلی کارت", "رمز اول فعلی", "رمز دوم فعلی", "پین قدیمی", "current pin"),
@@ -39,9 +43,34 @@ ENTRY_GUIDANCE = (
 )
 
 
-def names_field(label: str, words: str) -> bool:
-    names = (label, *ALIASES.get(label, ()))
-    return any(re.search(rf"(?<!\w){re.escape(plain(name))}(?!\w)", words) for name in names)
+ROW_NUMBERS = {word: number for word, number in WORDS.items() if number <= 30}
+ROW_NUMBERS.update({f"بیست و {word}": 20 + number for word, number in WORDS.items() if number < 10})
+ROW_NUMBERS.update({"اول": 1, "دوم": 2, "سوم": 3, "چهارم": 4, "پنجم": 5})
+ROW_VALUE = r"[0-9]{1,3}|" + "|".join(sorted(ROW_NUMBERS, key=len, reverse=True))
+ROW_NUMBER = re.compile(rf"(?<!\w)(?:ردیف(?: شماره)?|مقصد شماره) ({ROW_VALUE})(?!\w)")
+MORE_ROWS = re.compile(rf"(?:[،,]\s*| (?:و|یا|تا) )(?:{ROW_VALUE})(?!\w)")
+ROW_REF = re.compile(r"group-row-([0-9]+)-([0-9]+)-")
+
+
+def named_fields(fields: list[dict], words: str) -> list[dict]:
+    """Keep the longest label at each occurrence, so 'repeat new PIN' names just its own field."""
+    matches = []
+    for field in fields:
+        label = field.get("description", "").lower()
+        for name in (label, *ALIASES.get(label, ())):
+            if name:
+                matches.extend(
+                    (match.start(), match.end(), field["ref"])
+                    for match in re.finditer(rf"(?<!\w){re.escape(plain(name))}(?!\w)", words)
+                )
+    named = {
+        ref
+        for start, end, ref in matches
+        if not any(
+            other <= start and end <= stop and (other, stop) != (start, end) for other, stop, _ in matches
+        )
+    }
+    return [field for field in fields if field["ref"] in named]
 
 
 def code_value(value: str, message: str) -> str | None:
@@ -58,6 +87,8 @@ def code_value(value: str, message: str) -> str | None:
 
 def formatted(field: dict, value: str, text: str) -> str | None:
     ref = field["ref"]
+    if ROW_REF.match(ref) and ref.endswith("-iban"):
+        return plain(value).upper().removeprefix("IR").strip()
     if ref.endswith("expiry"):
         normalized = plain(value)
         parts = re.fullmatch(r"([0-9]{1,2})\s*[/\-]\s*([0-9]{2}|[0-9]{4})", normalized)
@@ -89,6 +120,8 @@ def fill_current(
     bridge: Bridge,
     stopped: Callable[[], bool],
     previous: dict | None,
+    pending: frozenset[str] | None = None,
+    choice_options: dict | None = None,
 ) -> dict | None:
     """Use only the current observation, existing fill operation and the form's own validation."""
     screen = seen["screen"]
@@ -96,16 +129,46 @@ def fill_current(
     wording = plain(text).lower()
     if QUESTIONS.search(wording):
         return None
+    fields = navigator.visible_fields(screen, seen.get("modal"))
+    named = named_fields(fields, wording)
+    row_fields = any("*" in field["ref"] for field in named)
+    row_mentions = list(ROW_NUMBER.finditer(wording)) if row_fields else []
+    mentioned_rows = {
+        int(number) if number.isascii() and number.isdigit() else ROW_NUMBERS[number]
+        for number in (mention[1] for mention in row_mentions)
+    }
+    if row_fields and (
+        len(mentioned_rows) != 1 or any(MORE_ROWS.match(wording, mention.end()) for mention in row_mentions)
+    ):
+        return {"reply": replies.FORM_ROW_NEEDED}
+    row = next(iter(mentioned_rows), None)
     wanted = []
-    for field in navigator.visible_fields(screen, seen.get("modal")):
+    for field in named:
         ref = field["ref"]
-        label = field.get("description", "").lower()
-        if ref not in visible or not label or not names_field(label, wording):
+        label = field["description"].lower()
+        if pending is not None and (ref in pending or field.get("requires")):
+            continue
+        if "*" in ref:
+            variants = [
+                candidate
+                for candidate in visible
+                if (match := ROW_REF.match(candidate))
+                and int(match[1]) + 1 == row
+                and candidate == ref.replace("*", f"{match[1]}-{match[2]}")
+                and not navigator.is_user_only(candidate)
+            ]
+            if len(variants) != 1:
+                return {"reply": replies.FORM_ROW_FIELD_MISSING.format(row=row, field=label)}
+            field = field | {"ref": variants[0]}
+        elif ref not in visible:
             continue
         named_first = wording.startswith(plain(label) + " ")
-        if not (field.get("mock_input") or named_first or ENTER.search(wording)):
+        if not (row_fields or field.get("mock_input") or named_first or ENTER.search(wording)):
             continue
-        choices = options(screen, ref, lookups) if field["type"] == "choice" else []
+        choices = []
+        if field["type"] == "choice":
+            choice_ref = "account-transfer-reason" if ref == "group-row-*-reason" else ref
+            choices = (choice_options or {}).get(ref) or options(screen, choice_ref, lookups)
         wanted.append(field | {"ask": label, "options": choices})
     if not wanted:
         return None
@@ -124,22 +187,25 @@ def fill_current(
                 value = formatted(field, value, text) if field["type"] == "text" else value
                 if value:
                     sent[item] = runner.prepared_value(item, value)
-        if not sent or set(found) != {item.ref for item in sent}:
-            return {"reply": replies.FORM_VALUE_NEEDED}
+        entered = {item.ref: value for item, value in sent.items()}
+        if set(entered) != set(by_ref):
+            labels = "، ".join(field["description"] for field in wanted)
+            return {"reply": replies.FORM_VALUE_NEEDED.format(fields=labels)}
         report = TaskReport(
             state=previous["state"] if previous else "arrived",
             steps=list(previous["steps"]) if previous else [],
             waiting_for=list(previous.get("waiting_for", [])) if previous else [],
         )
-        runner.fill(
-            Leg(screen, fields=tuple(sent)), {item.ref: value for item, value in sent.items()}, report
-        )
-        report.steps[-1]["form_entry"] = True
-        if report.state == "review" and not seen.get("modal"):
-            report.state = runner.show_review(report)
+        runner.fill(Leg(screen, fields=tuple(sent)), entered, report)
     except ModelError:
         return {"reply": replies.MODEL_FAILED}
     except TaskStopped as stop:
         return {"reply": replies.FAILED.format(reason=stop)}
+    report.steps[-1]["form_entry"] = True
+    try:
+        if report.state == "review" and not seen.get("modal"):
+            report.state = runner.show_review(report)
+    except TaskStopped as stop:
+        return {"report": report.as_json(), "reply": replies.FAILED.format(reason=stop)}
     reply = replies.REVIEW_OPEN if report.state == "review" else replies.FORM_VALUES_ENTERED
     return {"report": report.as_json(), "reply": reply}

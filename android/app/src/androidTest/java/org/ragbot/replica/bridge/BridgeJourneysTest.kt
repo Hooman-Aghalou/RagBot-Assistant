@@ -98,6 +98,33 @@ class BridgeJourneysTest {
     }
 
     @Test
+    fun indexedGroupEntryUsesTheObservedRowAndRejectsAnOldRowRef() {
+        rig.reach("S-187")
+        rig.fill("S-187", "group-total" to rials(300_000))
+        rig.reach("S-184")
+        val waiting = Actions(rig.controls)
+        rig.userTaps("group-add")
+        val first = "group-row-0-1-amount"
+        val second = "group-row-1-2-amount"
+        assertTrue(waiting.waitUntil { rig.controls.find(second) != null })
+        val before = rig.executor.observer.observe()
+        assertTrue(before.fields.any { it.ref == first })
+        assertTrue(before.fields.any { it.ref == second })
+        val filled = rig.fill("S-184", second to rials(150_000), "group-row-1-2-reason" to text("0"))
+        assertTrue(rig.controls.matchesText(first, ""))
+        assertEquals(150_000, filled.observation.fields.single { it.ref == second }.value.toInt())
+        rig.userTaps("group-row-1-delete")
+        assertTrue(waiting.waitUntil { rig.controls.find(second) == null })
+        rig.userTaps("group-add")
+        val replacement = "group-row-1-3-amount"
+        assertTrue(waiting.waitUntil { rig.controls.find(replacement) != null })
+        val stale = rig.run("fill_form", form = "S-184", values = mapOf(second to rials(200_000)))
+        assertTrue(stale.outcome != "succeeded")
+        assertTrue(rig.controls.matchesText(replacement, ""))
+        assertNull(MockBank.receipt)
+    }
+
+    @Test
     fun weeklyTransferPicksItsDayInTheDialogTheFrequencyOpens() {
         rig.reach("S-181")
         rig.fill(

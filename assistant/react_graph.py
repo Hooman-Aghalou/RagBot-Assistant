@@ -246,6 +246,8 @@ class ReactAgent:
                 step = step | {"arguments": {"values": values}}
         result, update = getattr(self.tools, step["tool"])(state | before, step["arguments"])
         show("act", tool=step["tool"], result=result)
+        if result.get("ask_again"):
+            return before | update
         return before | update | {"steps": state["steps"][:-1] + [step | {"result": result}]}
 
 

@@ -64,14 +64,18 @@ class Nodes:
         self.features = {item["intent"]: item for item in tools.navigator.features}
         self.conversation = Conversation(tools.chat, tools.lookups)
 
-    def fill_current(self, state: AgentState, text: str) -> dict | None:
+    def fill_current(
+        self, state: AgentState, text: str, *, pending: frozenset[str] | None = None
+    ) -> dict | None:
         """A named value for the current mock form, before treating the turn as a new task."""
         if not self.tools.navigator.dialog_fields:
             return None
         seen = self.tools.observed()
         if seen is None:
             return None
-        return fill_current(
+        previous = state["report"]
+        _, choices = when(state["values"])
+        update = fill_current(
             seen,
             text,
             chat=self.tools.chat,
@@ -79,8 +83,49 @@ class Nodes:
             lookups=self.tools.lookups,
             bridge=self.tools.bridge,
             stopped=self.tools.stopped,
-            previous=state["report"],
+            previous=previous,
+            pending=pending,
+            choice_options=choices,
         )
+        if not update or "report" not in update or not state["plan"]:
+            return update
+        refs = {
+            item["ref"]
+            for item in state["plan"]["requirements"]
+            if item["screen"] == seen["screen"] and item["kind"] == "field"
+        }
+        steps = update["report"]["steps"][len(previous["steps"]) if previous else 0 :]
+        tracked = {
+            ref: value
+            for step in steps
+            if step.get("form_entry")
+            for ref, value in step["arguments"]["values"].items()
+            if ref in refs
+        }
+        if not tracked:
+            return update
+        messages = state["messages"]
+        if not messages or messages[-1] != text:
+            messages = [*messages, text]
+        return update | {
+            "values": state["values"] | tracked,
+            "given": state["given"] | tracked,
+            "messages": messages,
+        }
+
+    def pending_form_entry(
+        self, state: AgentState, question: str, answer: str, missing: list[str]
+    ) -> dict | None:
+        """A named optional edit keeps the form question and its options pending."""
+        if fast(answer) not in (None, "secret"):
+            return None
+        entry = self.fill_current(state, answer, pending=frozenset(missing))
+        if entry is None:
+            return None
+        return {key: value for key, value in entry.items() if key != "reply"} | {
+            "lead": entry["reply"],
+            "turns": kept(state["turns"], line("assistant", masked(question)), line("user", answer)),
+        }
 
     def detect(self, text: str) -> dict:
         """The feature a request means, as understand finds it: TEI's closest, then the chooser."""
@@ -370,6 +415,8 @@ class Nodes:
             label = next(item["label"] for item in options if item["ref"] == answer)
             values = state["values"] | {ref: key}
             return update | {"values": values, "missing": missing, "messages": state["messages"] + [label]}
+        if entry := self.pending_form_entry(state, shown, answer, state["missing"]):
+            return asking | entry | {"route": "clarify"}
         kind, turns = (
             self.heard(state, shown, answer) if answer != CANCEL["ref"] else ("cancel", state["turns"])
         )

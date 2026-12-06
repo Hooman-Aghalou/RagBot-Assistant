@@ -82,12 +82,20 @@ internal class Observer(private val controls: Controls) {
     private fun fields(state: ScreenState): List<ObservedField> {
         val form = ReplicaProfile.forms.firstOrNull { it.id == state.screen }
         val fields = form?.fields.orEmpty() + if (state.modal != null) ProfileForms.dialogFields else emptyList()
-        return fields.filterNot { it.secret || "*" in it.ref }
-            .mapNotNull { field ->
-                val value = if (field.mockInput) controls.find(field.ref)?.takeIf { it.editable }?.let { "" }
-                    else shown(field.ref, field.type == "choice")
-                value?.let { ObservedField(field.ref, mask(it)) }
+        return fields.filterNot { it.secret }.flatMap { field ->
+            val refs =
+                if ("*" in field.ref)
+                    controls.withPrefix(field.ref.substringBefore("*")).mapNotNull { control ->
+                        control.tag.takeIf { Policy.fillable(state.screen, it) == field }
+                    }
+                else listOf(field.ref)
+            refs.mapNotNull { ref ->
+                val value =
+                    if (field.mockInput) controls.find(ref)?.takeIf { it.editable }?.let { "" }
+                    else shown(ref, field.type == "choice")
+                value?.let { ObservedField(ref, mask(it)) }
             }
+        }
     }
 
     /** A field's text, its picker's text, or the key of its selected option. */

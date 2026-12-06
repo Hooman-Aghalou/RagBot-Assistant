@@ -9,6 +9,12 @@ On a mock card-transfer review, dictate the field name along with the value. For
 Send each transcript from the existing draft. For a correction, say «سی وی وی را عوض کن، صفر یک نه».
 The review stays open for the user to verify and submit by touch.
 
+For manual group transfer, name one displayed row number with its field, such as
+«مبلغ ردیف دوم را پنجاه هزار ریال وارد کن». Open the row's optional fields before dictating
+them. When the assistant is waiting on a required field, you can name a different visible optional
+field, such as «شناسه برداشت ۰۱۲۳ را وارد کن». The original question and choices stay available.
+If a message names several fields, provide every value in that message before the form is updated.
+
 ## 1. Start the emulator
 
 Skip this if it is already running. Check with `adb devices`.
