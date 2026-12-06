@@ -1,5 +1,6 @@
 package org.ragbot.replica.bridge
 
+import org.ragbot.replica.AccountTransferFixture
 import org.ragbot.replica.EdgeKind
 import org.ragbot.replica.ProfileForms
 import org.ragbot.replica.ProfileSelections
@@ -16,7 +17,9 @@ internal class FormFiller(private val actions: Actions, private val navigator: N
     /** Sets [values] on [form], which must be the screen in front of the user. */
     fun fill(form: String, values: Map<String, FieldValue>): Ending {
         if (actions.state().screen != form) return blocked("navigate")
-        val texts = values.mapValues { (_, value) -> text(value) }.entries.toList()
+        // Interbank methods appear once the base fields are valid, regardless of JSON key order.
+        val texts = values.mapValues { (_, value) -> text(value) }.entries
+            .sortedBy { it.key == AccountTransferFixture.METHOD_REF }
         for ((index, entry) in texts.withIndex()) {
             val next = texts.getOrNull(index + 1)?.let { "${it.key}-${it.value}" }
             setField(entry.key, entry.value, next)?.let {

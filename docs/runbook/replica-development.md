@@ -452,8 +452,8 @@ Use source card `6104339896671083`, destination `6104339896671084`, or internal
 account destination `0212355097104`; synthetic checksum-valid IBAN is
 `IR320120470240363429009957`. Amounts are positive integers in rial (IRR).
 Choose a synthetic reason for account forms. None of these identifies a bank
-account, performs an inquiry or submits money. OTP, submission, attachments,
-remote favorites and sharing remain unavailable. Card secrets reset on recreation.
+account, performs an inquiry or submits money. Attachments, remote favorites and
+sharing remain unavailable. Card secrets reset on recreation.
 
 Home fixed transfer quick tiles stay unavailable: the recovered all-services
 menu caller is separate and its current UI is absent. S-194/S-195 remain
@@ -463,6 +463,16 @@ failed baseline and acceptance output, caller ledgers and merged installation
 verification remain in `local/evidence/individual-transfers/`. No new assets:
 the existing 84-resource private overlay and public substitutes are reused.
 FR-09 was subsequently approved in #62; later batches still require owner approval.
+
+### Interbank transfer methods
+
+On the ordinary S-191 interbank form, enter a valid synthetic IBAN, positive rial
+amount and transfer reason. Choose **پایا**, **ساتنا** or **پل** before opening
+S-173. The assistant uses a method named in the request or asks once the other
+details are ready. The choice appears in S-173 and in S-097 after user verification.
+Method selection is Designed for mock. The three methods share the existing mock
+transfer behavior. Scheduled transfers retain their existing account form.
+A saved repeat with a recorded method opens its review with that method.
 
 ## Group transfer previews (FR-09)
 

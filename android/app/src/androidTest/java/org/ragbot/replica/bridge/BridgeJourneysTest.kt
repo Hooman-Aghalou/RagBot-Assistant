@@ -52,6 +52,35 @@ class BridgeJourneysTest {
     }
 
     @Test
+    fun eachInterbankMethodUsesTheProfileAndStopsForUserVerification() {
+        rig.reach("S-191")
+        assertTrue(rig.review().outcome != "succeeded")
+        val methods = listOf("PAYA", "SATNA", "POL")
+        for (method in methods) {
+            rig.fill(
+                "S-191",
+                // The command object may put the method before the base fields.
+                "account-transfer-method" to text(method),
+                "account-transfer-source" to text("account-1"),
+                "account-transfer-destination" to text("IR320120470240363429009957"),
+                "account-transfer-amount" to rials(250_000),
+                "account-transfer-reason" to text("0"),
+            )
+            val fields = rig.executor.observer.observe().fields
+            assertEquals(method, fields.single { it.ref == "account-transfer-method" }.value)
+        }
+        rig.expect(rig.review(), "S-173")
+        assertTrue(rig.navigate("S-097").outcome != "succeeded")
+        val actions = Actions(rig.controls)
+        assertEquals("failed", actions.tap("account-transfer-submit")?.outcome)
+        rig.userTaps("account-transfer-submit")
+        assertTrue(actions.waitUntil { rig.controls.find("otp-code") != null })
+        rig.fill("S-173", "otp-code" to text(PREVIEW_OTP))
+        assertEquals("failed", actions.tap("otp-ok")?.outcome)
+        assertNull(MockBank.receipt)
+    }
+
+    @Test
     fun mockCardInputsAndCorrectionWaitForTheUserToSubmit() {
         rig.reach("S-174")
         rig.fill(

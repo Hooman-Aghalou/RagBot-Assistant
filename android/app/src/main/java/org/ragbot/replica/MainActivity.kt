@@ -377,6 +377,7 @@ fun ReplicaApp() {
                                 record.destination,
                                 record.amount.toString(),
                                 AccountTransferFixture.reasons.first(),
+                                method = record.type.takeIf { it in AccountTransferFixture.methods },
                             ))
                 open(AccountTransferDestinations.CONFIRM)
             }

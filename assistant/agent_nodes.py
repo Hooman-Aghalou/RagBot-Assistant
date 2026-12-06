@@ -26,7 +26,17 @@ from assistant.navigator import CrossesUserOnly, Navigator, NoRoute, Plan
 from assistant.slots import checked, extract, hidden
 from assistant.steps import masked, show
 from assistant.task_runner import Bridge, TaskReport, TaskRunner
-from assistant.words import field_words, fixed, installment_of, limits, options, plate_label, plates, when
+from assistant.words import (
+    INTERBANK_METHOD,
+    field_words,
+    fixed,
+    installment_of,
+    limits,
+    options,
+    plate_label,
+    plates,
+    when,
+)
 
 MODEL_SEES = ("ref", "type", "ask", "description")
 NOT_SURE_OPTIONS = 4  # the closest features a not-sure question offers (owner, 19 Nov 2026)
@@ -413,6 +423,7 @@ class Nodes:
             {"question": shown, "options": options, "fields": fields, "task_state": asking["task_state"]}
         )
         update = asking | {"question": None, "options": []}
+        answer = replies.interbank_answer(answer, options)
         if answer in [item["ref"] for item in options] and not wants_cancel(answer):
             ref, key = answer.split("=", 1)
             missing = [item for item in state["missing"] if item != ref]
@@ -491,12 +502,21 @@ class Nodes:
         It fills what is known there and opens no review. A cancel, a pause or an uncertain command
         ends it as it ends a run."""
         values = self.usable(state)
+        interbank = [item["ref"] for item in state["plan"]["requirements"] if item["screen"] == "S-191"]
+        base_missing = INTERBANK_METHOD in interbank and any(
+            ref != INTERBANK_METHOD and ref not in values for ref in interbank
+        )
+        if base_missing:
+            values.pop(INTERBANK_METHOD, None)
         update = moved(state, "preparing") | self.run(state, values, final=False)
         if update["report"]["state"] != "waiting":
             return update | self.verify(state | update)
-        # Only what this screen needs is asked; a later screen's fields are asked there.
-        here = [ref for ref in state["missing"] if ref in update["report"]["waiting_for"]]
-        return update | {"missing": here or state["missing"]}
+        # Only what this screen needs is asked; interbank offers methods after its base fields.
+        waiting = update["report"]["waiting_for"]
+        if base_missing:
+            waiting = [ref for ref in waiting if ref != INTERBANK_METHOD]
+        here = [ref for ref in state["missing"] if ref in waiting]
+        return update | {"missing": here or waiting or state["missing"]}
 
     def usable(self, state: AgentState) -> dict:
         """The values the app may take before every answer is in: a record once it is one the app
