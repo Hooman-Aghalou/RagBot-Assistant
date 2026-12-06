@@ -3,6 +3,7 @@ package org.ragbot.replica.bridge
 import android.os.Build
 import android.util.Log
 import java.io.IOException
+import org.ragbot.replica.assistant.ReviewVerification
 
 /*
  * The pull loop: report the app's state, run any command, post its result, repeat.
@@ -28,6 +29,7 @@ internal class CommandPoller(private val executor: Executor, private val backend
         while (true) {
             try {
                 pollOnce()
+                ReviewVerification.reportPending()
             } catch (error: IOException) {
                 // The backend is a development server: it may simply not be running yet.
                 Log.d(TAG, "Backend not reachable: ${error.message}")
@@ -48,8 +50,12 @@ internal class CommandPoller(private val executor: Executor, private val backend
         fun start() {
             if (started || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
             started = true
-            val executor =
-                Executor(ComposeControls(), BridgeConfig.DEVICE_ID, sessionId = BridgeConfig.SESSION_ID)
+            val executor = Executor(
+                ComposeControls(),
+                BridgeConfig.DEVICE_ID,
+                sessionId = BridgeConfig.SESSION_ID,
+                onReviewShown = ReviewVerification::reviewShown,
+            )
             val poller = CommandPoller(executor, BackendClient())
             Thread(poller::loop, "command-poller").apply { isDaemon = true }.start()
         }

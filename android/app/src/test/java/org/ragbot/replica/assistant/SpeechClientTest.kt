@@ -134,11 +134,4 @@ class SpeechClientTest {
             server.stop(0)
         }
     }
-
-    @Test
-    fun appendsToTheCurrentDraftWithSpacing() {
-        assertEquals("رضا", appendTranscript("", "رضا"))
-        assertEquals("برای رضا", appendTranscript("برای", "رضا"))
-        assertEquals("برای رضا", appendTranscript("برای ", "رضا"))
-    }
 }

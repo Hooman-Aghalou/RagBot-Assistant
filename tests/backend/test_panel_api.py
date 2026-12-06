@@ -33,7 +33,8 @@ def card(source: str | None = "کارت 3566") -> dict:
 def panel(answers: list) -> tuple[TestClient, Chats]:
     """The panel's routes over the real agent graph, a scripted model and the stand-in app."""
     chats = Chats(
-        CommandQueue(), lambda _, stop: build_agent(FakeChat(answers), RecordingApp(), stopped=stop.is_set)
+        CommandQueue(),
+        lambda _, stop, __: build_agent(FakeChat(answers), RecordingApp(), stopped=stop.is_set),
     )
     app = FastAPI()
     app.include_router(build_panel_router(chats))

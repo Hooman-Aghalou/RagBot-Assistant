@@ -26,16 +26,26 @@ class BridgeLink:
         timeout: float = RESULT_TIMEOUT_SECONDS,
         *,
         stopped: Callable[[], bool] = bool,
+        on_action: Callable[[str, str, str], None] | None = None,
     ) -> None:
         self.queue = queue
         self.session_id = session_id
         self.timeout = timeout
         self.stopped = stopped
+        self.on_action = on_action
 
     def send(self, operation: str, arguments: dict) -> dict:
         """Sends a command and returns its result, repeating only a stale observation."""
         for _ in range(STALE_TRIES):
-            result = self.wait_for(self.queued(operation, arguments)["command_id"])
+            command = self.queued(operation, arguments)
+            try:
+                result = self.wait_for(command["command_id"])
+            except Uncertain:
+                if self.on_action is not None:
+                    self.on_action(operation, "uncertain", command["command_id"])
+                raise
+            if self.on_action is not None:
+                self.on_action(operation, result["outcome"], command["command_id"])
             if self.stopped() or result["outcome"] == "cancelled":
                 raise Cancelled("کاربر لغو کرد")
             if result["outcome"] == "rejected_expired":

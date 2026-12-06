@@ -15,16 +15,19 @@ import uuid
 from collections.abc import Callable
 from logging import getLogger
 from threading import Event, RLock, Thread
+from time import time
 
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
+from assistant.agent_state import moved
 from assistant.command_queue import CommandQueue, DeviceMismatch
 from assistant.lifecycle import CANCEL, FOLLOW_UP, next_input
 from assistant.lookups import LookupUnavailable
 
 INTERNAL_ERROR = "خطای داخلی پیش آمد؛ کاری انجام نشد."
 LOOKUP_ERROR = "ارتباط با سرویس اطلاعات بانکی برقرار نشد. لطفاً دوباره تلاش کنید."
+VERIFIED = "عملیات پس از تأیید شما در برنامه با موفقیت انجام شد."
 logger = getLogger(__name__)
 
 
@@ -64,6 +67,18 @@ class AgentChat:
             self.pending_id: str | None = None
             self.task_state: str | None = None
             self.report: dict | None = None
+            self.procedure: list[dict] = []
+            self.voice = ("idle", 0.0, 0)
+            self.review_command: str | None = None
+
+    def trace(self, kind: str, **details: str) -> None:
+        with self.lock:
+            self.procedure.append({"kind": kind, "at": time(), **details})
+            del self.procedure[:-200]
+
+    def line(self, speaker: str, text: str) -> None:
+        self.lines.append({"from": speaker, "text": text})
+        self.trace(speaker, text=text)
 
     def busy(self) -> bool:
         """True while a turn runs."""
@@ -90,7 +105,8 @@ class AgentChat:
 
     def launch_turn(self, text: str, option: str | None) -> None:
         """Starts an accepted turn while the caller holds the dispatch lock."""
-        self.lines.append({"from": "user", "text": text})
+        self.line("user", text)
+        self.trace("planning")
         self.stop.clear()
         self.thread = Thread(target=self.turn, args=(option or text,), daemon=True)
         self.thread.start()
@@ -100,7 +116,7 @@ class AgentChat:
         with self.lock:
             if self.busy():
                 self.stop.set()
-                self.lines.append({"from": "user", "text": CANCEL["label"]})
+                self.line("user", CANCEL["label"])
             elif self.pending is not None:
                 self.start(None, CANCEL["ref"])
             elif self.task_state in FOLLOW_UP:
@@ -126,23 +142,37 @@ class AgentChat:
                 self.pending = self.pending_id = None
                 self.task_state = "failed"
                 self.report = None
-                self.lines.append({"from": "assistant", "text": LOOKUP_ERROR})
+                self.line("assistant", LOOKUP_ERROR)
             return
         except Exception:
             traceback.print_exc()
             with self.lock:
                 self.pending = None
                 self.pending_id = None
-                self.lines.append({"from": "assistant", "text": INTERNAL_ERROR})
+                self.line("assistant", INTERNAL_ERROR)
             return
         with self.lock:
             self.pending = result["__interrupt__"][0].value if "__interrupt__" in result else None
             self.pending_id = uuid.uuid4().hex if self.pending is not None else None
             self.task_state = self.pending["task_state"] if self.pending else result["task_state"]
             self.report = result["report"]
-            self.lines.append(
-                {"from": "assistant", "text": self.pending["question"] if self.pending else result["reply"]}
-            )
+            if self.task_state != "ready_for_user":
+                self.review_command = None
+            self.line("assistant", self.pending["question"] if self.pending else result["reply"])
+            if self.pending is not None:
+                self.trace("waiting")
+            elif self.task_state == "ready_for_user":
+                self.trace("ready")
+
+    def complete_review(self) -> None:
+        """Records the device's successful user verification on the existing checkpoint."""
+        config = {"configurable": {"thread_id": self.conversation_id}}
+        previous = self.graph.get_state(config).values
+        self.graph.update_state(config, moved(previous, "completed") | {"reply": VERIFIED})
+        self.task_state = "completed"
+        self.voice = ("idle", 0.0, 0)
+        self.line("assistant", VERIFIED)
+        self.trace("completed")
 
     def progress(self) -> dict:
         """The messages, the pending question and options, the task state and the runner's report."""
@@ -171,7 +201,7 @@ class Chats:
     def __init__(
         self,
         queue: CommandQueue,
-        graph_for: Callable[[str, Event], CompiledStateGraph],
+        graph_for: Callable[[str, Event, Callable[[str, str, str], None]], CompiledStateGraph],
         run_busy: Callable[[], bool] = bool,
     ) -> None:
         self.queue = queue
@@ -185,14 +215,22 @@ class Chats:
     def new_chat(self, session_id: str, conversation_id: str | None = None) -> AgentChat:
         """Creates a conversation whose graph and stop event belong to this session."""
         stop = Event()
-        return AgentChat(
-            self.graph_for(session_id, stop),
+
+        def action(operation: str, outcome: str, command_id: str) -> None:
+            with self.lock:
+                if operation == "show_review" and outcome == "succeeded":
+                    chat.review_command = command_id
+                chat.trace("action", operation=operation, outcome=outcome)
+
+        chat = AgentChat(
+            self.graph_for(session_id, stop, action),
             stop=stop,
             conversation_id=conversation_id,
             desk_busy=self.busy,
             run_busy=self.run_busy,
             lock=self.lock,
         )
+        return chat
 
     def busy(self) -> bool:
         """Reports whether any conversation is running a turn."""

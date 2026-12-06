@@ -19,6 +19,7 @@ internal class Executor(
     private val now: () -> Long = System::currentTimeMillis,
     patienceMs: Long = 3_000,
     private val sessionId: String = device_id,
+    private val onReviewShown: (String, String) -> Unit = { _, _ -> },
 ) {
     private val actions = Actions(controls, patienceMs)
     private val navigator = Navigator(actions)
@@ -32,6 +33,11 @@ internal class Executor(
             return it
         }
         val result = report(command, rejection(command) ?: run(command))
+        if (command.operation == "show_review" && result.outcome == "succeeded") {
+            val screen = result.observation.screen
+            if (result.postcondition == "review_shown_$screen")
+                onReviewShown(screen, command.command_id)
+        }
         journal[command.command_id] = result
         if (journal.size > JOURNAL_SIZE) journal.remove(journal.keys.first())
         return result

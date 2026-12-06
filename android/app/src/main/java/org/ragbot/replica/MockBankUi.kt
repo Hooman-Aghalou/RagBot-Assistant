@@ -6,12 +6,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import org.ragbot.replica.assistant.ReviewVerification
 
 /** Shows a bank result: a receipt page, or a dialog when no page is given. */
-internal class BankActions(val finish: (BankResult, String?) -> Unit) {
+internal class BankActions(
+    private val page: () -> String,
+    private val showResult: (BankResult, String?) -> Unit,
+) {
+    fun finish(result: BankResult, receipt: String?) {
+        if (result is BankResult.Done) ReviewVerification.succeeded(page())
+        showResult(result, receipt)
+    }
+
     /** For a page with its own result: records the outcome and says whether it succeeded. */
     fun accepted(result: BankResult): Boolean {
-        if (result is BankResult.Failed) finish(result, null)
+        if (result is BankResult.Failed) showResult(result, null)
+        if (result is BankResult.Done) ReviewVerification.succeeded(page())
         return result is BankResult.Done
     }
 }

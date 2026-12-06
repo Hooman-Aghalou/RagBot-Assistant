@@ -8,6 +8,7 @@ runs. The standalone entry point takes a graph and read-only lookup bindings.
 
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from threading import Event
 
@@ -70,7 +71,7 @@ def build_app(
     if agent not in AGENTS:
         raise ValueError(f"ASSISTANT_AGENT must be one of {AGENTS}, not {agent!r}")
 
-    def graph_for(session_id: str, stop: Event):
+    def graph_for(session_id: str, stop: Event, on_action: Callable[[str, str, str], None]):
         def observed() -> dict | None:
             return commands.device(session_id).observation
 
@@ -78,7 +79,7 @@ def build_app(
             seen = observed()
             return seen["screen"] if seen else HOME
 
-        bridge = BridgeLink(commands, session_id, stopped=stop.is_set)
+        bridge = BridgeLink(commands, session_id, stopped=stop.is_set, on_action=on_action)
         return build_agent(
             Tools(chat, index, navigator, lookups, bridge, screen, stop.is_set, observed), agent
         )
@@ -96,6 +97,10 @@ def build_app(
     chats = Chats(commands, graph_for, run_busy)
     app.include_router(build_mobile_router(commands, session))
     app.include_router(build_panel_router(chats, session))
+    if HOME in profile["screens"]:
+        from assistant.procedure import build_procedure_router
+
+        app.include_router(build_procedure_router(chats, session))
     if tasks is None:
         app.openapi_schema = standalone_openapi()
         return app

@@ -1,89 +1,127 @@
 package org.ragbot.replica.assistant
 
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.absoluteOffset
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
-/*
- * The assistant's floating bubble: drag it anywhere, tap it to open or close the chat box. It shows
- * the task state while there is one. Like the panel it sits in the app's own window, and it never
- * covers more than its own small size; a tap on it only opens or closes the box.
- */
+internal val DockGreen = Color(0xFF103C29)
+internal val Mint = Color(0xFF8EE6BD)
+internal val Amber = Color(0xFFFCD34D)
+
 @Composable
-internal fun Bubble(state: AssistantPanelState, panelHeight: Dp) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val width = constraints.maxWidth.toFloat()
-        val height = constraints.maxHeight.toFloat()
-        val margin = with(density) { 16.dp.toPx() }
-        val reach = with(density) { 120.dp.toPx() } // keeps the whole bubble on screen
-        // While the box is open the bubble stays above it, so it never covers the question or options.
-        val lowest = height - with(density) { panelHeight.toPx() } - reach / 2
-        val y = { (if (state.bubbleY < 0) height * .72f else state.bubbleY).coerceIn(0f, lowest.coerceAtLeast(0f)) }
-        val rightEdge = (width - reach).coerceAtLeast(0f)
-        val x = (if (state.bubbleX < 0) margin else state.bubbleX).coerceIn(0f, rightEdge)
-        Surface(
-            { toggle(state) },
-            // Measured from the screen's left edge whatever the layout direction, as a finger drags it.
-            Modifier.align(AbsoluteAlignment.TopLeft)
-                .absoluteOffset { IntOffset(x.roundToInt(), y().roundToInt()) }
-                .pointerInput(width, height, state.open) {
-                    detectDragGestures { change, amount ->
-                        change.consume()
-                        state.bubbleX = ((if (state.bubbleX < 0) margin else state.bubbleX) + amount.x)
-                            .coerceIn(0f, rightEdge)
-                        state.bubbleY = (y() + amount.y).coerceIn(0f, lowest.coerceAtLeast(0f))
-                    }
-                }
-                .testTag("assistant-bubble"),
-            shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF145D32),
-            contentColor = Color.White,
-            shadowElevation = 8.dp,
-        ) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("دستیار", style = MaterialTheme.typography.labelLarge)
-                STATE_WORDS[state.history.shownState]?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall)
-                }
-            }
+internal fun VoiceOrb(
+    voice: Dictation,
+    waiting: Boolean,
+    elapsedMs: Long,
+    click: () -> Unit,
+) {
+    val recording = voice.phase == VoicePhase.Recording
+    val fraction = elapsedMs / RECORDING_LIMIT_MS.toFloat()
+    val pulse by rememberInfiniteTransition(label = "orb").animateFloat(
+        initialValue = .45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(if (recording) 620 else 1500), RepeatMode.Reverse),
+        label = "halo",
+    )
+    Canvas(
+        Modifier.size(60.dp).testTag("assistant-bubble")
+            .clickable(role = Role.Button, onClick = click)
+            .semantics { contentDescription = "دستیار صوتی" }
+    ) {
+        val rim = if (waiting && !recording) Amber else Mint
+        val radius = size.minDimension * .39f
+        val ring = size.minDimension * .47f
+        drawCircle(rim.copy(alpha = .32f * pulse), ring, style = Stroke(2.dp.toPx()))
+        drawCircle(Brush.linearGradient(listOf(Color(0xFF26B975), DockGreen)), radius)
+        drawCircle(rim, radius, style = Stroke(1.7.dp.toPx()))
+        if (recording) {
+            val color = if (fraction < .83f) Mint else Amber
+            drawArc(
+                color, -90f, 360f * (1f - fraction), false,
+                topLeft = center - Offset(ring, ring),
+                size = Size(ring * 2, ring * 2),
+                style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round),
+            )
+        }
+        val face = Size(radius * 1.24f, radius * .95f)
+        drawRoundRect(
+            Color(0xFF124935), center - Offset(face.width / 2, face.height / 2),
+            face, CornerRadius(radius * .35f),
+        )
+        for (x in listOf(-.24f, .24f)) {
+            drawOval(
+                Color.White,
+                center + Offset((x - .077f) * radius, -radius * .22f),
+                Size(radius * .154f, radius * .39f * if (pulse < .47f) .35f else 1f),
+            )
         }
     }
 }
 
-/** Opens or closes the chat box; the user's own choice ends any stepping aside. */
-private fun toggle(state: AssistantPanelState) {
-    state.open = !state.open
-    state.autoClosed = false
+@Composable
+internal fun VoiceMic(voice: Dictation, enabled: Boolean, click: () -> Unit) {
+    val listening = voice.phase == VoicePhase.Recording
+    Canvas(
+        Modifier.size(44.dp).testTag("assistant-mic")
+            .clickable(enabled = enabled, role = Role.Button, onClick = click)
+            .semantics { contentDescription = "میکروفون" }
+    ) {
+        val color = if (listening) Amber else if (enabled) Mint else Color(0xFF90A59A)
+        val u = size.width / 40
+        fun point(x: Int, y: Int) = Offset(x * u, y * u)
+        drawRoundRect(color, point(17, 10), Size(6 * u, 12 * u), CornerRadius(3 * u))
+        drawArc(color, 0f, 180f, false, point(13, 14), Size(14 * u, 12 * u), style = Stroke(2 * u))
+        drawLine(color, point(20, 26), point(20, 31), 2 * u, StrokeCap.Round)
+        drawLine(color, point(17, 31), point(23, 31), 2 * u, StrokeCap.Round)
+    }
 }
 
-/** Closes the box once the agent moves the app to another screen, and opens it again when it ends. */
+@Composable
+internal fun DockButton(label: String, tag: String, action: () -> Unit, description: String = label) {
+    Box(
+        Modifier.defaultMinSize(minHeight = 32.dp, minWidth = 34.dp)
+            .testTag(tag).clickable(role = Role.Button, onClick = action)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Mint)
+    }
+}
+
+/** Moves the dock out of the way while the agent is driving and restores it afterwards. */
 internal fun stepAside(state: AssistantPanelState) {
-    val history = state.history
     val moved = AssistantClient.lastObservation()?.screen.let { it != null && it != state.startScreen }
-    if (history.busy && moved && state.open) {
+    if (state.history.busy && moved && state.open) {
         state.open = false
         state.autoClosed = true
-    } else if (!history.busy && state.autoClosed) {
+    } else if (!state.history.busy && state.autoClosed) {
         state.open = true
         state.autoClosed = false
     }

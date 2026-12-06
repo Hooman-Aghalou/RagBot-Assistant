@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>استودیو دستیار صوتی های‌بانک</title>
+  <link rel="stylesheet" href="./studio.css">
+  <script defer src="./studio.js"></script>
+</head>
+<body>
+  <main class="studio-panel">
+    <header>
+      <p class="studio-label">استودیو دستیار صوتی های‌بانک</p>
+      <h1>دستیار صوتی با ضبط مرحله‌ای و سقف ۶۰ ثانیه</h1>
+      <p id="connection" class="subtitle" role="status">برای نمایش روند، پیوند همراه را از دستیار در برنامه باز کنید.</p>
+    </header>
+    <section class="mic-card" aria-label="وضعیت میکروفون">
+      <div class="card-heading">
+        <p id="mic"><span class="mic-dot"></span><span id="mic-label">میکروفون خاموش</span></p>
+        <span id="timer" dir="ltr">۰۰:۰۰ / ۰۱:۰۰</span>
+      </div>
+      <div class="audio-track"><div id="audio-fill"></div></div>
+    </section>
+    <section class="pipeline" aria-labelledby="pipeline-heading">
+      <div class="card-heading">
+        <h2 id="pipeline-heading">مراحل دستیار</h2>
+        <span id="phase-label">آماده</span>
+      </div>
+      <ol class="pipeline-steps">
+        <li data-phase="idle"><span>۱</span>آماده</li>
+        <li data-phase="recording"><span>۲</span>ضبط صدا</li>
+        <li data-phase="transcribing"><span>۳</span>تبدیل به متن</li>
+        <li data-phase="planning"><span>۴</span>آماده‌سازی</li>
+        <li data-phase="waiting"><span>۵</span>منتظر پاسخ</li>
+        <li data-phase="ready"><span>۶</span>بازبینی کاربر</li>
+        <li data-phase="completed"><span>۷</span>انجام شد</li>
+      </ol>
+    </section>
+    <div class="conversation">
+      <section class="message-card">
+        <h2>متن گفتار</h2>
+        <p id="transcript" dir="auto">هنوز گفتاری ثبت نشده است.</p>
+      </section>
+      <section class="message-card">
+        <h2>پاسخ دستیار</h2>
+        <p id="reply" dir="auto">هنوز پاسخی ثبت نشده است.</p>
+        <ul id="choices" aria-label="گزینه‌های پاسخ" hidden></ul>
+      </section>
+    </div>
+    <section class="trace" aria-labelledby="trace-heading">
+      <h2 id="trace-heading">گزارش زنده رویدادها</h2>
+      <ol id="events" tabindex="0" aria-label="رویدادها">
+        <li class="placeholder">رویدادهای همین گفت‌وگو اینجا نمایش داده می‌شوند.</li>
+      </ol>
+    </section>
+  </main>
+</body>
+</html>

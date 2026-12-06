@@ -3,6 +3,7 @@ package org.ragbot.replica.assistant
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,6 +12,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -21,16 +23,18 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class VoicePhase {
-    Permission,
     Starting,
     Recording,
     Transcribing,
 }
 
+internal const val RECORDING_LIMIT_MS = 60_000L
+
 internal class Dictation(
     private val context: Context,
     private val speech: SpeechClient?,
     private val scope: CoroutineScope,
+    private val report: (String, String, Long) -> Unit,
 ) {
     var ready by mutableStateOf(false)
         private set
@@ -41,10 +45,9 @@ internal class Dictation(
     var status by mutableStateOf<String?>(null)
         private set
 
-    var hasSignal by mutableStateOf(false)
-        private set
-
     var coolingDown by mutableStateOf(false)
+        private set
+    var startedAt by mutableStateOf(0L)
         private set
 
     private var operation: Job? = null
@@ -64,38 +67,19 @@ internal class Dictation(
         }
     }
 
-    fun askPermission(): Boolean {
-        if (!ready || coolingDown || phase != null) return false
+    fun start(isCurrent: () -> Boolean, submit: (String) -> Unit) {
+        if (!ready || coolingDown || operation != null) return
         status = null
-        hasSignal = false
-        phase = VoicePhase.Permission
-        return true
-    }
-
-    fun permissionResult(
-        granted: Boolean,
-        draftIsCurrent: () -> Boolean,
-        append: (String) -> Unit,
-    ) {
-        if (phase != VoicePhase.Permission) return
-        if (!granted) {
-            discard("برای ضبط، دسترسی به میکروفون را در تنظیمات برنامه فعال کنید.")
-            return
-        }
-        if (!draftIsCurrent() || !ready) {
-            discard()
-            return
-        }
         val provider = checkNotNull(speech)
         val finish = CompletableDeferred<Unit>()
         stop = finish
         phase = VoicePhase.Starting
         operation =
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 var clip: File? = null
                 var recorder: MediaRecorder? = null
                 try {
-                    withContext(recorderThread) {
+                    startedAt = withContext(recorderThread) {
                         val file = File.createTempFile("dictation-", ".m4a", context.cacheDir)
                         clip = file
                         val capture = newRecorder()
@@ -118,34 +102,50 @@ internal class Dictation(
                             start()
                             maxAmplitude // Start measuring the input delivered to this recording.
                         }
+                        SystemClock.elapsedRealtime()
                     }
                     phase = VoicePhase.Recording
-                    withTimeoutOrNull(45_000) {
-                        while (!hasSignal && !finish.isCompleted) {
-                            withTimeoutOrNull(300) { finish.await() }
-                            hasSignal =
-                                withContext(recorderThread) { checkNotNull(recorder).maxAmplitude > 0 }
+                    report("recording", "", 0)
+                    val hasSignal = withContext(recorderThread) {
+                        val capture = checkNotNull(recorder)
+                        var signal = false
+                        val remaining = RECORDING_LIMIT_MS - (SystemClock.elapsedRealtime() - startedAt)
+                        withTimeoutOrNull(remaining) {
+                            while (!signal && !finish.isCompleted) {
+                                withTimeoutOrNull(300) { finish.await() }
+                                signal = capture.maxAmplitude > 0
+                            }
+                            finish.await()
                         }
-                        finish.await()
+                        signal = signal || capture.maxAmplitude > 0
+                        capture.stop()
+                        capture.release()
+                        recorder = null
+                        signal
+                    }
+                    if (!hasSignal) {
+                        status = "صدایی به برنامه نرسید. ورودی میکروفون را بررسی کنید."
+                        report("empty", "", 0)
+                        return@launch
                     }
                     phase = VoicePhase.Transcribing
-                    val finalPeak = withContext(recorderThread) {
-                        val peak = checkNotNull(recorder).maxAmplitude
-                        recorder?.stop()
-                        recorder?.release()
-                        recorder = null
-                        peak
-                    }
-                    hasSignal = hasSignal || finalPeak > 0
+                    report("transcribing", "", (SystemClock.elapsedRealtime() - startedAt).coerceAtMost(RECORDING_LIMIT_MS))
                     val file = checkNotNull(clip)
                     val result = provider.transcribe(file)
-                    if (stop !== finish || !draftIsCurrent()) return@launch
+                    if (stop !== finish) return@launch
+                    if (!isCurrent()) {
+                        report("discarded", "", 0)
+                        return@launch
+                    }
+                    if (result is SpeechResult.Transcript) {
+                        report("transcript", result.text, 0)
+                        submit(result.text)
+                        return@launch
+                    }
+                    report(if (result == SpeechResult.Empty) "empty" else "error", "", 0)
                     status =
                         when (result) {
-                            is SpeechResult.Transcript -> {
-                                append(result.text)
-                                "متن صدا به پیش‌نویس اضافه شد."
-                            }
+                            is SpeechResult.Transcript -> null
                             is SpeechResult.Busy -> {
                                 if (result.retryAfterMillis > 0) {
                                     coolingDown = true
@@ -156,9 +156,7 @@ internal class Dictation(
                                 }
                                 "سرویس گفتار شلوغ است. کمی بعد دوباره ضبط کنید."
                             }
-                            SpeechResult.Empty ->
-                                if (hasSignal) "گفتاری پیدا نشد. دوباره ضبط کنید."
-                                else "صدایی به برنامه نرسید. ورودی میکروفون و دسترسی آن را بررسی کنید."
+                            SpeechResult.Empty -> "گفتاری پیدا نشد. دوباره ضبط کنید."
                             SpeechResult.Timeout -> "زمان تبدیل صدا تمام شد. دوباره ضبط کنید."
                             SpeechResult.Unavailable ->
                                 "تبدیل صدا انجام نشد. اتصال را بررسی کنید و دوباره ضبط کنید."
@@ -166,44 +164,49 @@ internal class Dictation(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: IOException) {
-                    if (stop === finish) status = "ضبط صدا انجام نشد. دوباره تلاش کنید."
+                    recordError()
                 } catch (_: RuntimeException) {
-                    if (stop === finish) status = "ضبط صدا انجام نشد. دوباره تلاش کنید."
+                    recordError()
                 } finally {
-                    if (stop === finish) {
-                        phase = null
-                        stop = null
-                        operation = null
-                    }
-                    withContext(NonCancellable + recorderThread) {
-                        try {
-                            recorder?.release()
-                        } finally {
-                            clip?.delete()
+                    try {
+                        withContext(NonCancellable + recorderThread) {
+                            try {
+                                recorder?.release()
+                            } finally {
+                                clip?.delete()
+                            }
                         }
+                    } finally {
+                        stop = null
+                        phase = null
+                        operation = null
                     }
                 }
             }
     }
 
     fun stopRecording() {
-        if (phase != VoicePhase.Recording) return
-        phase = VoicePhase.Transcribing
-        stop?.complete(Unit)
+        when (phase) {
+            VoicePhase.Starting -> discard()
+            VoicePhase.Recording -> stop?.complete(Unit)
+            else -> Unit
+        }
     }
 
     fun discard(message: String? = null) {
+        if (stop != null) report("discarded", "", 0)
         stop = null
-        phase = null
         status = message
         operation?.cancel()
-        operation = null
+    }
+
+    private fun recordError() {
+        if (stop == null) return
+        status = "ضبط صدا انجام نشد. دوباره تلاش کنید."
+        report("error", "", 0)
     }
 
     @Suppress("DEPRECATION")
     private fun newRecorder(): MediaRecorder =
         if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
 }
-
-internal fun appendTranscript(draft: String, transcript: String): String =
-    draft + (if (draft.lastOrNull()?.isWhitespace() == false) " " else "") + transcript

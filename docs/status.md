@@ -9,6 +9,11 @@ speech and fill route. A live text replay verified a leading-zero CVV2, an expir
 The app keeps final verification or submission behind its existing user control. Live Persian
 microphone-to-form acceptance remains open. [Implementation and checks](https://github.com/Hooman-Aghalou/RagBot-Assistant/pull/235)
 
+**Procedure Studio and interbank methods (#236, #238):** The paired browser Studio follows the
+Android voice dock and reports task completion after the user's final verification. The mock
+interbank form offers Paya, Satna and Pol. Text-to-form and browser checks passed. The owner accepted
+the existing ASR's GPU memory limit for a full one-minute recording for this release.
+
 **P6 now (17 Nov 2026):** the conversational assistant drives the replica from a Persian sentence to
 the review, and never past it. On `main`: the LangGraph agent on Gemma 4 E4B and the TEI embeddings
 (#136), the frozen evaluation set and its runner (#138), the assistant-side fixes and task lifecycle
