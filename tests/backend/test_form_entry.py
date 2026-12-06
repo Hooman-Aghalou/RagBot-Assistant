@@ -41,9 +41,7 @@ class CurrentForm:
 @pytest.mark.parametrize("agent", ["workflow", "react"])
 def test_dictated_cvv_expiry_and_correction_stay_on_the_card_transfer_review(agent: str) -> None:
     form = CurrentForm("S-176", ["card-transfer-cvv2", "card-transfer-expiry"])
-    chat = FakeChat(
-        [{"card-transfer-cvv2": "12", "card-transfer-expiry": "8/1407"}, {"card-transfer-cvv2": "19"}]
-    )
+    chat = FakeChat([{"card-transfer-expiry": "8/1407"}])
     navigator = Navigator(PROFILE)
     graph = build_agent(
         Tools(
@@ -62,24 +60,24 @@ def test_dictated_cvv_expiry_and_correction_stay_on_the_card_transfer_review(age
         "task_state": "ready_for_user",
         "report": {"state": "review", "steps": [{"screen": "S-176"}]},
     }
-    words = "سی وی وی صفر یک دو و تاریخ انقضا ماه هشت سال هزار و چهارصد و هفت"
+    words = "سی وی ویتو بزن صفر یک دو سه و تاریخ انقضا ماه هشت سال هزار و چهارصد و هفت"
     result = graph.invoke(start | next_input(start, "voice-entry", words), config)
     assert result["turns"][-1]["text"] == words
     assert result["reply"] == replies.REVIEW_OPEN
-    correction = "نه، سی وی وی صفر یک نه"
+    correction = "نه، سیوی وی دو رو بزن صفر یک نه چهار"
     result = graph.invoke(next_input(result, "voice-entry", correction), config)
     assert result["report"]["state"] == "review"
     assert result["turns"][-1]["text"] == correction
     assert form.calls == [
         (
             "fill_form",
-            {"form": "S-176", "values": {"card-transfer-cvv2": "012", "card-transfer-expiry": "0807"}},
+            {"form": "S-176", "values": {"card-transfer-cvv2": "0123", "card-transfer-expiry": "0807"}},
         ),
         ("show_review", {}),
-        ("fill_form", {"form": "S-176", "values": {"card-transfer-cvv2": "019"}}),
+        ("fill_form", {"form": "S-176", "values": {"card-transfer-cvv2": "0194"}}),
         ("show_review", {}),
     ]
-    assert result["report"]["steps"][-2]["arguments"]["values"] == {"card-transfer-cvv2": "019"}
+    assert result["report"]["steps"][-2]["arguments"]["values"] == {"card-transfer-cvv2": "0194"}
     result = graph.invoke(next_input(result, "voice-entry", "تایید کن"), config)
     assert result["reply"] == replies.CONFIRM_BY_TOUCH
     assert len(form.calls) == 4
@@ -88,9 +86,18 @@ def test_dictated_cvv_expiry_and_correction_stay_on_the_card_transfer_review(age
 @pytest.mark.parametrize(
     ("screen", "ref", "words", "read", "expected", "modal"),
     [
-        ("S-135", "secret-new", "پین جدید صفر یک دو سه", "123", "0123", None),
-        ("S-135", "otp-code", "کد تایید صفر پنج چهار سه دو", "5432", "05432", "otp-code"),
+        ("S-135", "secret-new", "رمز ۲ جدید رو بزن صفر یک دو سه", None, "0123", None),
+        ("S-141", "secret-current", "پین قدیمی ۰۱۲۳", None, "0123", None),
+        ("S-135", "otp-code", "او تی پی صفر پنج چهار سه دو", None, "05432", "otp-code"),
+        ("S-082", "support-otp", "کد یک‌بار مصرف ۰۵۴۳۲", None, "05432", "support-otp"),
+        ("S-203", "payment-card-cvv2", "CVV ۲ را ۰۲۳۴ بزن", None, "0234", None),
+        ("S-119", "secure-cvv2", "سی وی وی ۰۲۳۴", None, "0234", None),
+        ("S-176", "card-transfer-cvv2", "CVV2 0123 رو عوض کن به 0194", None, "0194", None),
+        ("S-118", "secret-cvv2", "۰۲۳۴ را در CVV2", None, "0234", None),
+        ("S-118", "noLogin-expiry", "انقضا صفر هشت صفر هفت", "807", "08/07", None),
+        ("S-211", "topup-phone", "شماره تلفن همراه را ۰۹۱۲۰۰۰۰۰۰۰ بزن", "۰۹۱۲۰۰۰۰۰۰۰", "09120000000", None),
         ("S-027", "login-password", "رمز ورود SampleMock وارد کن", "SampleMock", "SampleMock", None),
+        ("S-065", "field-new", "رمز جدید رو بزن صفر یک دو سه", "123", "0123", None),
         ("S-027", "login-username", "نام کاربری SampleMock وارد کن", "SampleMock", "SampleMock", None),
         ("S-181", "schedule-start", "تاریخ شروع ۱۴۰۵/۹/۱ وارد کن", "۱۴۰۵/۹/۱", "1405/09/01", None),
     ],
@@ -99,7 +106,7 @@ def test_current_form_text_categories(screen, ref, words, read, expected, modal)
     app = CurrentForm(screen, [ref], modal)
     graph = build_agent(
         Tools(
-            FakeChat([{ref: read}]),
+            FakeChat([{ref: read}] if read is not None else []),
             FeatureIndex(PROFILE["features"], FakeEmbeddings()),
             Navigator(PROFILE),
             FixtureLookups(),
@@ -305,8 +312,58 @@ def test_indexed_group_form_demands_one_existing_row_and_keeps_its_exact_control
 
 def test_repeat_pin_label_does_not_also_target_the_new_pin():
     form = CurrentForm("S-135", ["secret-new", "secret-retype"])
-    graph = graph_for("workflow", form, [{"secret-retype": "0123"}])
+    graph = graph_for("workflow", form, [])
     config = {"configurable": {"thread_id": "repeat-pin"}}
     result = graph.invoke(new_request("repeat-pin", "تکرار پین جدید صفر یک دو سه"), config)
     assert result["reply"] == replies.FORM_VALUES_ENTERED
     assert form.calls == [("fill_form", {"form": "S-135", "values": {"secret-retype": "0123"}})]
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "سیوی وی دو رو بزن",
+        "CVV ۲",
+        "سی وی ویتو ۰۱۲۳ یا ۰۱۹۴ بزن",
+        "CVV2 0123، 0194",
+        "CVV2 0123 وارد نکن",
+        "CVV2 رو بزن و رمز ۲ رو بزن ۰۱۹۴",
+    ],
+)
+def test_incomplete_or_ambiguous_code_never_sends_a_partial_fill(words):
+    form = CurrentForm("S-176", ["card-transfer-cvv2", "card-transfer-password"])
+    graph = graph_for("workflow", form, [])
+    result = graph.invoke(new_request("voice-entry", words), {"configurable": {"thread_id": "voice-entry"}})
+    assert "CVV2" in result["reply"]
+    assert form.calls == []
+
+
+def test_combined_codes_use_the_digits_after_their_own_labels():
+    form = CurrentForm("S-176", ["card-transfer-cvv2", "card-transfer-password"])
+    graph = graph_for("workflow", form, [])
+    words = "سیوی وی دو رو بزن صفر دو چهار و رمز ۲ رو وارد کن صفر یک دو سه چهار"
+    graph.invoke(new_request("voice-entry", words), {"configurable": {"thread_id": "voice-entry"}})
+    assert form.calls == [
+        (
+            "fill_form",
+            {"form": "S-176", "values": {"card-transfer-cvv2": "024", "card-transfer-password": "01234"}},
+        )
+    ]
+
+
+def test_same_spoken_label_on_two_visible_controls_requires_clarification():
+    form = CurrentForm("S-082", ["otp-code", "support-otp"], "support-otp")
+    graph = graph_for("workflow", form, [])
+    words = "او تی پی صفر پنج چهار سه دو"
+    result = graph.invoke(new_request("voice-entry", words), {"configurable": {"thread_id": "voice-entry"}})
+    assert "کد تایید" in result["reply"]
+    assert form.calls == []
+
+
+def test_alternative_dates_need_a_single_value():
+    form = CurrentForm("S-181", ["schedule-start"])
+    graph = graph_for("workflow", form, [{"schedule-start": "1405/09/02"}])
+    words = "تاریخ شروع را ۱۴۰۵/۹/۱ یا ۱۴۰۵/۹/۲ وارد کن"
+    result = graph.invoke(new_request("voice-entry", words), {"configurable": {"thread_id": "voice-entry"}})
+    assert "تاریخ شروع" in result["reply"]
+    assert form.calls == []
