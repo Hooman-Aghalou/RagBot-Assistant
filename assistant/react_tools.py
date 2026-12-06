@@ -427,15 +427,20 @@ class ReactTools:
         shown = "\n".join(part for part in (state["lead"], question) if part)
         fields = [item["ref"] for item in wanted if item["kind"] == "field"]
         pending = {"question": shown, "options": options, "fields": fields, "task_state": asked["task_state"]}
-        answer, kind, turns, entry = self.asked(state, pending, question, form_question=True)
-        if entry is not None:
-            return {"ask_again": True}, moved(state, "clarifying") | entry
+        answer, kind, turns, edit = self.asked(state, pending, question, wanted=wanted)
+        entry = {}
+        if edit is not None:
+            entry, answers_pending = edit
+            if not answers_pending:
+                return {"ask_again": True}, moved(state, "clarifying") | entry
+            state = state | entry
+            turns = state["turns"]
         task = state | asked
         refs = [option["ref"] for option in options]
         if kind in ("cancel", "only_looking"):
             reply = replies.CANCELLED_OPEN if state["report"] else replies.CANCELLED  # the app moved
             return {"answer": "cancel"}, asked | moved(task, "cancelled") | {"reply": reply, "turns": turns}
-        update = asked | moved(task, "resolving") | {"turns": turns}
+        update = asked | moved(task, "resolving") | {"turns": turns} | entry
         picked = None
         if answer in refs:
             picked = tuple(answer.split("=", 1))
@@ -458,8 +463,8 @@ class ReactTools:
         return {"picked": {ref: self.label(item, key)}} | self.next_step(state | update), update
 
     def asked(
-        self, state: AgentState, pending: dict, bare: str, *, form_question: bool = False
-    ) -> tuple[str, str | None, list[dict], dict | None]:
+        self, state: AgentState, pending: dict, bare: str, *, wanted: list[dict] | None = None
+    ) -> tuple[str, str | None, list[dict], tuple[dict, bool] | None]:
         """Asks the question and waits. A typed secret or confirm request is refused at once and the
         question (bare, without a reply said before it) asked again with the refusal first, so the
         model never reads it. Returns the answer, the fast path's reading of it (None for a picked
@@ -472,12 +477,10 @@ class ReactTools:
             answer = interrupt(pending | {"question": question})
             if answer in refs:
                 return answer, ("cancel" if answer == CANCEL["ref"] else None), turns, None
-            if form_question:
-                entry = self.nodes.pending_form_entry(
-                    state | {"turns": turns}, question, answer, state["missing"]
-                )
-                if entry is not None:
-                    return answer, None, turns, entry
+            if wanted is not None:
+                edit = self.nodes.pending_form_entry(state | {"turns": turns}, question, answer, wanted)
+                if edit is not None:
+                    return answer, None, turns, edit
             kind = fast(answer)
             said = replies.REMOVED if kind == "secret" else answer
             turns = kept(turns, line("assistant", masked(question)), line("user", said))

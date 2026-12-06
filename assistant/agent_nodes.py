@@ -17,7 +17,7 @@ from langgraph.types import interrupt
 from assistant import replies
 from assistant.agent_state import AgentState, moved
 from assistant.conversation import Conversation, kept, line
-from assistant.form_entry import fill_current
+from assistant.form_entry import fill_current, named_fields
 from assistant.intent import KNOWLEDGE, NOT_SURE, FeatureIndex, choose
 from assistant.lifecycle import AFTER_STOP, CANCEL, StoppableBridge, fast, wants_cancel
 from assistant.lookups import Candidate, FixtureLookups, LookupUnavailable, plain, source_of, typed
@@ -114,18 +114,23 @@ class Nodes:
         }
 
     def pending_form_entry(
-        self, state: AgentState, question: str, answer: str, missing: list[str]
-    ) -> dict | None:
-        """A named optional edit keeps the form question and its options pending."""
+        self, state: AgentState, question: str, answer: str, wanted: list[dict]
+    ) -> tuple[dict, bool] | None:
+        """Fill optional values and keep any explicitly named pending field in the answer path."""
         if fast(answer) not in (None, "secret"):
             return None
-        entry = self.fill_current(state, answer, pending=frozenset(missing))
+        entry = self.fill_current(state, answer, pending=frozenset(item["ref"] for item in wanted))
         if entry is None:
             return None
-        return {key: value for key, value in entry.items() if key != "reply"} | {
-            "lead": entry["reply"],
+        answers_pending = bool(named_fields(wanted, plain(answer).lower()))
+        # A combined turn joins task messages through normal clarification, once.
+        if answers_pending:
+            entry.pop("messages", None)
+        lead = entry.pop("reply")
+        return entry | {
+            "lead": lead,
             "turns": kept(state["turns"], line("assistant", masked(question)), line("user", answer)),
-        }
+        }, answers_pending
 
     def detect(self, text: str) -> dict:
         """The feature a request means, as understand finds it: TEI's closest, then the chooser."""
@@ -415,15 +420,22 @@ class Nodes:
             label = next(item["label"] for item in options if item["ref"] == answer)
             values = state["values"] | {ref: key}
             return update | {"values": values, "missing": missing, "messages": state["messages"] + [label]}
-        if entry := self.pending_form_entry(state, shown, answer, state["missing"]):
-            return asking | entry | {"route": "clarify"}
-        kind, turns = (
-            self.heard(state, shown, answer) if answer != CANCEL["ref"] else ("cancel", state["turns"])
-        )
+        edit = self.pending_form_entry(state, shown, answer, wanted)
+        if edit is not None:
+            entry, answers_pending = edit
+            if not answers_pending:
+                return asking | entry | {"route": "clarify"}
+            state = state | entry
+            update |= entry
+            kind, turns = None, state["turns"]
+        else:
+            kind, turns = (
+                self.heard(state, shown, answer) if answer != CANCEL["ref"] else ("cancel", state["turns"])
+            )
         if kind in REFUSALS:
             return asking | {"turns": turns, "route": "clarify", "lead": REFUSALS[kind]}
         pending = f"«{text}» Options: {' | '.join(item['label'] for item in options)}"
-        away = None if kind else self.elsewhere(state, turns, answer, pending, "clarify")
+        away = None if kind or edit is not None else self.elsewhere(state, turns, answer, pending, "clarify")
         if kind in ("cancel", "only_looking") or (away and away["route"] == "cancel"):
             reply = replies.CANCELLED_OPEN if state["report"] else replies.CANCELLED  # the app moved
             return update | moved(update, "cancelled") | {"reply": reply, "turns": turns}

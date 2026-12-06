@@ -113,5 +113,6 @@ def ready(report: dict, requirements: list[dict], lookups: FixtureLookups) -> st
     lines = [
         f"{wanted[ref]['description'] or ref}: {shown(value, wanted[ref], lookups)}"
         for ref, value in sent.items()
+        if ref in wanted
     ]
     return question(REVIEW_OPEN if report["state"] == "review" else FORM_FILLED, lines)

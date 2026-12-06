@@ -3,7 +3,7 @@
 import pytest
 from agent_fakes import PROFILE, FakeChat, FakeEmbeddings
 from langgraph.types import Command
-from test_react_loop import call
+from test_react_loop import StepChat, call
 
 from assistant import replies
 from assistant.agent_nodes import Tools
@@ -25,7 +25,9 @@ class CurrentForm:
         self.calls: list[tuple[str, dict]] = []
 
     def send(self, operation: str, arguments: dict) -> dict:
-        assert operation in {"fill_form", "show_review"}
+        assert operation in {"navigate", "fill_form", "show_review"}
+        if operation == "navigate":
+            assert arguments["destination"] == self.observation["screen"]
         self.calls.append((operation, arguments))
         if operation == "fill_form":
             for field in self.observation["fields"]:
@@ -112,13 +114,14 @@ def test_current_form_text_categories(screen, ref, words, read, expected, modal)
     assert app.calls == [("fill_form", {"form": screen, "values": {ref: expected}})]
 
 
-def graph_for(agent, form, answers):
+def graph_for(agent, form, answers, lookups=None):
+    chat = StepChat(answers) if agent == "react" else FakeChat(answers)
     return build_agent(
         Tools(
-            FakeChat(answers),
+            chat,
             FeatureIndex(PROFILE["features"], FakeEmbeddings()),
             Navigator(PROFILE),
-            FixtureLookups(),
+            lookups or FixtureLookups(),
             form,
             lambda: form.observation["screen"],
             observed=lambda: form.observation,
@@ -198,6 +201,70 @@ def test_pending_question_survives_two_optional_edits_without_replaying_them(age
     assert len(result["report"]["steps"]) == 2
     assert graph.invoke(Command(resume="cancel"), config)["task_state"] == "cancelled"
     assert len(form.calls) == 2
+
+
+class SampleAccountLookups(FixtureLookups):
+    def records(self, lookup: str) -> list[dict]:
+        rows = super().records(lookup)
+        if lookup == "accounts":
+            return [row | {"type": "حساب نمونه"} if row["key"] == "account-1" else row for row in rows]
+        return rows
+
+
+@pytest.mark.parametrize("agent", ["workflow", "react"])
+def test_combined_pending_answer_fills_optional_once_and_advances_through_lookup(agent):
+    form = CurrentForm("S-187", ["group-source", "group-total", "group-withdraw-id"])
+    navigator = Navigator(PROFILE)
+    feature = next(item for item in PROFILE["features"] if item["intent"] == "group_transfer")
+    planned = navigator.plan_feature("S-187", feature).as_json() | {
+        "intent": "group_transfer",
+        "start": "S-187",
+        "preset": [],
+        "when": [None, []],
+    }
+    answers = [{"group-withdraw-id": "0123"}]
+    if agent == "react":
+        answers.append(call("open_review"))
+    graph = graph_for(agent, form, answers, SampleAccountLookups())
+    config = {"configurable": {"thread_id": "combined-answer"}}
+    seed = new_request("combined-answer", "انتقال گروهی ۵۰ هزار ریال") | {
+        "plan": planned,
+        "task_state": "preparing",
+        "values": {"group-total": {"value": 50000, "unit": "IRR"}},
+        "missing": ["group-source"],
+        "report": {"state": "waiting", "steps": [], "waiting_for": ["group-source"]},
+    }
+    if agent == "react":
+        seed["steps"] = [call("ask_user", question="؟")]
+    graph.update_state(config, seed, as_node="advance" if agent == "workflow" else "think")
+    pending = graph.invoke(None, config)["__interrupt__"][0].value
+    assert pending["fields"] == ["group-source"]
+    assert any("حساب نمونه" in item["label"] for item in pending["options"])
+
+    words = "حساب مبدا را حساب نمونه انتخاب کن و شناسه برداشت 0123 وارد کن"
+    result = graph.invoke(Command(resume=words), config)
+
+    assert "__interrupt__" not in result
+    assert result["task_state"] == "ready_for_user"
+    assert result["values"]["group-source"] == "account-1"
+    assert result["missing"] == []
+    assert result["messages"].count(words) == 1
+    assert sum(line["text"] == words for line in result["turns"]) == 1
+    assert form.calls == [
+        ("fill_form", {"form": "S-187", "values": {"group-withdraw-id": "0123"}}),
+        ("navigate", {"destination": "S-187"}),
+        (
+            "fill_form",
+            {
+                "form": "S-187",
+                "values": {"group-source": "account-1", "group-total": {"value": 50000, "unit": "IRR"}},
+            },
+        ),
+        ("show_review", {}),
+    ]
+    assert [step["arguments"]["values"] for step in result["report"]["steps"] if step.get("form_entry")] == [
+        {"group-withdraw-id": "0123"}
+    ]
 
 
 def test_indexed_group_form_demands_one_existing_row_and_keeps_its_exact_control():

@@ -13,6 +13,8 @@ For manual group transfer, name one displayed row number with its field, such as
 «مبلغ ردیف دوم را پنجاه هزار ریال وارد کن». Open the row's optional fields before dictating
 them. When the assistant is waiting on a required field, you can name a different visible optional
 field, such as «شناسه برداشت ۰۱۲۳ را وارد کن». The original question and choices stay available.
+You can also answer the question in that turn by naming the pending field, for example
+«حساب مبدا را حساب نمونه انتخاب کن و شناسه برداشت ۰۱۲۳ را وارد کن».
 If a message names several fields, provide every value in that message before the form is updated.
 
 ## 1. Start the emulator
