@@ -474,7 +474,7 @@ class ReactTools:
         turns, lead = state["turns"], None
         while True:
             question = "\n".join(part for part in (lead, pending["question"]) if part)
-            answer = interrupt(pending | {"question": question})
+            answer = replies.interbank_answer(interrupt(pending | {"question": question}), pending["options"])
             if answer in refs:
                 return answer, ("cancel" if answer == CANCEL["ref"] else None), turns, None
             if wanted is not None:

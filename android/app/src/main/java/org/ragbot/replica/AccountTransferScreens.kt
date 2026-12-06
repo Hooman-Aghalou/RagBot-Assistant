@@ -86,7 +86,7 @@ internal fun AccountTransferPage(
                     }
                     AccountTransferDestinations.INTERNAL,
                     AccountTransferDestinations.INTERBANK ->
-                        AccountTransferForm(page, draft, onChange, onBack, onOpen, onUnavailable)
+                        AccountTransferForm(page, draft, schedule, onChange, onBack, onOpen)
                     AccountTransferDestinations.CONFIRM ->
                         AccountTransferReview(draft, schedule, onChange, onBack, onUnavailable)
                     else -> BankReceipt(onBack, onUnavailable)
@@ -100,10 +100,10 @@ internal fun AccountTransferPage(
 private fun AccountTransferForm(
     page: String,
     draft: AccountTransferDraft,
+    schedule: String?,
     onChange: (AccountTransferDraft) -> Unit,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
-    onUnavailable: (String) -> Unit,
 ) {
     var sourcePicker by rememberSaveable { mutableStateOf(false) }
     var reasonPicker by rememberSaveable { mutableStateOf(false) }
@@ -207,6 +207,26 @@ private fun AccountTransferForm(
             { if (it.length <= 50) onChange(draft.copy(destinationDescription = it)) },
         )
     }
+    val needsMethod = !internal && schedule == null
+    val current = draft.copy(mode = page)
+    val validation = AccountTransferFixture.validate(current)
+    if (needsMethod && validation == null) {
+        Text(AccountTransferFixture.METHOD_LABEL)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AccountTransferFixture.methods.forEach { (key, label) ->
+                FilterChip(
+                    selected = draft.method == key,
+                    onClick = {
+                        focus.clearFocus()
+                        onChange(draft.copy(method = key))
+                        error = null
+                    },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag("${AccountTransferFixture.METHOD_REF}-$key"),
+                )
+            }
+        }
+    }
     error?.let {
         Text(
             it,
@@ -221,10 +241,10 @@ private fun AccountTransferForm(
     Button(
         {
             focus.clearFocus()
-            val review = draft.copy(mode = page)
-            error = AccountTransferFixture.validate(review)
+            error = validation ?: if (needsMethod && draft.method !in AccountTransferFixture.methods)
+                "روش انتقال را انتخاب کنید." else null
             if (error == null) {
-                onChange(review)
+                onChange(current)
                 onOpen(AccountTransferDestinations.CONFIRM)
             }
         },
@@ -305,6 +325,9 @@ private fun AccountTransferReview(
         TransferRules.amountRial(draft.amount)?.let(::persianNumber) ?: "—",
     )
     TransferValue("بابت", draft.reason)
+    AccountTransferFixture.methods[draft.method]?.let {
+        TransferValue(AccountTransferFixture.METHOD_LABEL, it)
+    }
     if (draft.paymentId.isNotEmpty()) TransferValue("شناسه واریز", draft.paymentId)
     if (draft.withdrawId.isNotEmpty()) TransferValue("شناسه برداشت", draft.withdrawId)
     if (draft.sourceDescription.isNotEmpty()) TransferValue("شرح مبدأ", draft.sourceDescription)

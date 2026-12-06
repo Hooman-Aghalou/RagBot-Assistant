@@ -186,7 +186,8 @@ class IndividualTransfersTest {
 
     @Test
     fun interbankRejectsBadChecksumAndRetainsItsOwnDraft() {
-        open("S-193")
+        compose.onNodeWithTag("demo-entry").performClick()
+        click("menu-transfer")
         click("transfer-interbank")
         compose
             .onNodeWithTag("account-transfer-destination")
@@ -197,12 +198,33 @@ class IndividualTransfersTest {
         compose.waitUntil(5_000) { compose.activity.hasWindowFocus() }
         click("account-transfer-continue")
         compose.onNodeWithTag("account-transfer-error").assertIsDisplayed()
+        compose.onNodeWithTag("account-transfer-method-PAYA").assertDoesNotExist()
         compose
             .onNodeWithTag("account-transfer-destination")
             .performTextReplacement("IR320120470240363429009957")
         click("account-transfer-continue")
-        compose.onNodeWithTag("S-173").assertIsDisplayed()
-        compose.onNodeWithText("IR320120470240363429009957").assertIsDisplayed()
+        compose.onNodeWithTag("S-173").assertDoesNotExist()
+        compose.onAllNodes(
+            SemanticsMatcher("interbank method") {
+                it.config.getOrElse(SemanticsProperties.TestTag) { "" }
+                    .startsWith("account-transfer-method-")
+            },
+        ).assertCountEquals(3)
+        for ((key, label) in listOf("PAYA" to "پایا", "SATNA" to "ساتنا", "POL" to "پل")) {
+            compose.onNodeWithTag("account-transfer-method-$key")
+                .performScrollTo().performTouchInput { click() }
+            compose.onNodeWithTag("account-transfer-method-$key").assertIsSelected()
+            click("account-transfer-continue")
+            compose.onNodeWithTag("S-173").assertIsDisplayed()
+            compose.onNodeWithText("IR320120470240363429009957").assertExists()
+            compose.onNodeWithText(label).assertExists()
+            back()
+        }
+        compose.onNodeWithTag("account-transfer-amount").performScrollTo().performTextReplacement("300000")
+        compose.onNodeWithTag("account-transfer-method-POL").assertIsSelected()
+        click("account-transfer-continue")
+        compose.onNodeWithText(persianNumber(300_000)).assertExists()
+        compose.onNodeWithText("پل").assertExists()
         back()
         back()
         click("transfer-internal")
@@ -216,6 +238,14 @@ class IndividualTransfersTest {
         compose
             .onNodeWithTag("account-transfer-destination")
             .assertTextContains("IR320120470240363429009957", substring = true)
+        compose.onNodeWithTag("account-transfer-method-POL").assertIsSelected()
+        click("account-transfer-continue")
+        click("account-transfer-submit")
+        compose.onNodeWithTag("otp-code").performTextInput(PREVIEW_OTP)
+        compose.onNodeWithTag("S-097").assertDoesNotExist()
+        compose.onNodeWithTag("otp-ok").performClick()
+        compose.onNodeWithTag("S-097").assertIsDisplayed()
+        compose.onNodeWithText("پل").assertExists()
     }
 
     @Test

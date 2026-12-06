@@ -11,6 +11,8 @@ from pathlib import Path
 
 from assistant.lookups import FixtureLookups, source_of
 
+INTERBANK_METHOD = "account-transfer-method"
+
 WORDS = json.loads(
     (Path(__file__).resolve().parent.parent / "app_profiles" / "assistant_words.json").read_text(
         encoding="utf-8"

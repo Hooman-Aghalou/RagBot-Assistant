@@ -443,13 +443,15 @@ internal object MockBank {
         val known =
             if (internal) knownAccount(draft.destination) else knownIban(draft.destination)
         if (!known) return failure("recipient-not-found")
+        val rows = listOf("مقصد" to draft.destination, "بابت" to draft.reason)
+        val method = AccountTransferFixture.methods[draft.method]
         return pay(
             "account-transfer",
             if (internal) "انتقال وجه داخلی" else "انتقال وجه بین بانکی",
             draft.sourceId,
             latinDigits(draft.amount).toLong(),
             recipient(draft.destination) ?: draft.destination,
-            rows = listOf("مقصد" to draft.destination, "بابت" to draft.reason),
+            rows = if (method == null) rows else rows + (AccountTransferFixture.METHOD_LABEL to method),
         )
     }
 

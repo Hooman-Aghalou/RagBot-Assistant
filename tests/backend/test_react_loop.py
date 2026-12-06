@@ -141,6 +141,38 @@ def test_a_request_not_clear_asks_which_feature_and_a_pick_goes_back_to_the_mode
     assert state["plan"]["intent"] == "card_transfer"
 
 
+def test_interbank_asks_for_a_method_and_accepts_a_typed_choice() -> None:
+    request = "یک میلیون ریال از پس‌انداز به شبا IR320120470240363429009957 بفرست بابت اجاره"
+    method = "account-transfer-method"
+    fields = {
+        "account-transfer-source": "پس‌انداز",
+        "account-transfer-destination": "IR****9957",
+        "account-transfer-amount": {"value": 1000000, "unit": "IRR"},
+        "account-transfer-reason": "پرداخت اجاره",
+        method: "ساتنا",  # A model guess does not choose for the user.
+    }
+    app = RecordingApp()
+    graph = react(
+        StepChat(
+            [
+                *started("interbank_transfer", request, fields),
+                call("ask_user", question="؟"),
+                call("open_review"),
+            ]
+        ),
+        app,
+    )
+    pending = graph.invoke(new_request("c", request), CONFIG)["__interrupt__"][0].value
+    assert pending["fields"] == [method]
+    assert [item["label"] for item in pending["options"]] == ["پایا", "ساتنا", "پل", "لغو"]
+    assert app.current_screen() == "S-191"
+    result = graph.invoke(Command(resume="پل"), CONFIG)
+    assert result["task_state"] == "ready_for_user"
+    assert result["given"][method] == "POL"
+    assert app.current_screen() == "S-173"
+    assert app.sent[-1] == ("show_review", {})
+
+
 def test_cancel_or_new_words_at_the_which_question() -> None:
     asked = [call("find_features", request="یه کاری"), call("ask_which", features=["home", "card_transfer"])]
     graph = react(StepChat(list(asked)))

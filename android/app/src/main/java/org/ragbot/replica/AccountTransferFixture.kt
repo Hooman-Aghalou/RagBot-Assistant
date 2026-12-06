@@ -13,6 +13,7 @@ data class AccountTransferDraft(
     val destinationDescription: String = "",
     val note: String = "",
     val addFavorite: Boolean = false,
+    val method: String? = null,
 ) : java.io.Serializable
 
 object AccountTransferDestinations {
@@ -28,6 +29,13 @@ object AccountTransferDestinations {
 internal object AccountTransferFixture {
     const val NOTICE = "نسخه نمایشی با داده و بانک محلی؛ هیچ پول واقعی جابه‌جا نمی‌شود."
     val reasons = listOf("پرداخت اجاره", "خرید کالا و خدمات")
+
+    // Designed for mock: reuse the existing transfer-type keys and labels.
+    const val METHOD_REF = "account-transfer-method"
+    const val METHOD_LABEL = "روش انتقال"
+    val methods = listOf("PAYA", "SATNA", "POL").associateWith {
+        RecurringTransferFixture.typeTitles.getValue(it)
+    }
 
     fun validate(draft: AccountTransferDraft): String? {
         val destination = latinDigits(draft.destination).trim().uppercase()

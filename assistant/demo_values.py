@@ -13,6 +13,7 @@ BILL = {"bill-id": "billId", "bill-pay-id": "payId", "wallet-op-bill": "billId",
 
 TYPED = {
     "account-transfer-amount": "250000",
+    "account-transfer-method": "PAYA",
     "account-transfer-reason": "0",
     "budget": "bills",
     "budget-limit": "2000000",
