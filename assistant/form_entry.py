@@ -10,6 +10,7 @@ from assistant.lookups import FixtureLookups, plain
 from assistant.models import Chat, ModelError
 from assistant.navigator import Leg, Navigator
 from assistant.slots import checked, extract
+from assistant.statement_dates import LEDGER_DATES, LEDGER_SCREEN, NUMERIC_DATE, statement_dates
 from assistant.task_runner import Bridge, TaskReport, TaskRunner, TaskStopped
 from assistant.words import options
 
@@ -152,7 +153,7 @@ def formatted(field: dict, value: str, parts: tuple[str, ...]) -> str | None:
             return f"{digits[:2]}/{digits[2:]}" if ref == "noLogin-expiry" else digits
         return None
     if "تاریخ" in field["description"]:
-        date = re.fullmatch(r"([0-9]{4})\s*[/\-]\s*([0-9]{1,2})\s*[/\-]\s*([0-9]{1,2})", plain(value))
+        date = re.fullmatch(NUMERIC_DATE, plain(value))
         if date and 1 <= int(date[2]) <= 12 and 1 <= int(date[3]) <= 31:
             return f"{date[1]}/{date[2].zfill(2)}/{date[3].zfill(2)}"
         return None
@@ -182,6 +183,21 @@ def fill_current(
     if QUESTIONS.search(wording):
         return None
     fields = navigator.visible_fields(screen, seen.get("modal"))
+    runner = TaskRunner(StoppableBridge(bridge, stopped), navigator, lookups)
+    if screen == LEDGER_SCREEN and set(LEDGER_DATES) <= visible:
+        current = {
+            field["ref"]: plain(field["value"]) for field in seen["fields"] if field["ref"] in LEDGER_DATES
+        }
+        dates = statement_dates(wording, current)
+        if isinstance(dates, str):
+            return {"reply": dates}
+        if dates:
+            entries = {
+                navigator.requirement(screen, "field", field): dates[field["ref"]]
+                for field in fields
+                if field["ref"] in dates
+            }
+            return enter_fields(runner, seen, entries, previous)
     mentions = field_mentions(fields, wording)
     spans: dict[tuple[int, int], set[str]] = {}
     for start, end, ref in mentions:
@@ -256,7 +272,6 @@ def fill_current(
             offered = [field | {"options": [item["label"] for item in field["options"]]} for field in other]
             found |= checked(extract(chat, [text], offered, guidance=ENTRY_GUIDANCE), other, [text], lookups)
         sent = {}
-        runner = TaskRunner(StoppableBridge(bridge, stopped), navigator, lookups)
         for ref, value in found.items():
             field = by_ref[ref]
             item = navigator.requirement(screen, "field", field)
@@ -267,17 +282,26 @@ def fill_current(
                     value = formatted(field, value, parts_by_ref[ref])
                 if value:
                     sent[item] = runner.prepared_value(item, value)
-        entered = {item.ref: value for item, value in sent.items()}
-        if set(entered) != set(by_ref):
+        if {item.ref for item in sent} != by_ref.keys():
             return needs_value
-        report = TaskReport(
-            state=previous["state"] if previous else "arrived",
-            steps=list(previous["steps"]) if previous else [],
-            waiting_for=list(previous.get("waiting_for", [])) if previous else [],
-        )
-        runner.fill(Leg(screen, fields=tuple(sent)), entered, report)
     except ModelError:
         return {"reply": replies.MODEL_FAILED}
+    except TaskStopped as stop:
+        return {"reply": replies.FAILED.format(reason=stop)}
+    return enter_fields(runner, seen, sent, previous)
+
+
+def enter_fields(runner: TaskRunner, seen: dict, sent: dict, previous: dict | None) -> dict:
+    screen = seen["screen"]
+    report = TaskReport(
+        state=previous["state"] if previous else "arrived",
+        steps=list(previous["steps"]) if previous else [],
+        waiting_for=list(previous.get("waiting_for", [])) if previous else [],
+    )
+    try:
+        runner.fill(
+            Leg(screen, fields=tuple(sent)), {item.ref: value for item, value in sent.items()}, report
+        )
     except TaskStopped as stop:
         return {"reply": replies.FAILED.format(reason=stop)}
     report.steps[-1]["form_entry"] = True

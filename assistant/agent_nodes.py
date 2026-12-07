@@ -24,6 +24,7 @@ from assistant.lookups import Candidate, FixtureLookups, LookupUnavailable, plai
 from assistant.models import Chat, ModelError
 from assistant.navigator import CrossesUserOnly, Navigator, NoRoute, Plan
 from assistant.slots import checked, extract, hidden
+from assistant.statement_dates import LEDGER_DATES, LEDGER_SCREEN, statement_dates
 from assistant.steps import masked, show
 from assistant.task_runner import Bridge, TaskReport, TaskRunner
 from assistant.words import (
@@ -63,7 +64,8 @@ def plan_for(navigator: Navigator, start: str, feature: dict, values: dict | Non
     if feature["form"] is None:
         return navigator.plan(start, feature["destination"])
     through, fields = when(values or {})
-    return navigator.plan_feature(start, feature, through, frozenset(fields))
+    dates = set(LEDGER_DATES) & (values or {}).keys() if feature["form"] == LEDGER_SCREEN else set()
+    return navigator.plan_feature(start, feature, through, frozenset(fields) | dates)
 
 
 class Nodes:
@@ -217,7 +219,18 @@ class Nodes:
     def plan(self, state: AgentState) -> dict:
         """Plans the chosen feature from the app's current screen."""
         try:
-            return moved(state, "resolving") | self.planned(self.features[state["chosen"]], {})
+            feature = self.features[state["chosen"]]
+            dates = None
+            if feature["form"] == LEDGER_SCREEN:
+                messages = state["messages"]
+                turns = state["turns"]
+                if turns and turns[-1]["from"] == "user":
+                    dates = statement_dates(turns[-1]["text"])
+                if dates is None and messages:
+                    dates = statement_dates(messages[-1])
+                if isinstance(dates, str):
+                    return self.failed(state, dates)
+            return moved(state, "resolving") | self.planned(feature, dates or {})
         except (NoRoute, CrossesUserOnly):
             return self.failed(state, replies.NOT_POSSIBLE)
 
@@ -241,6 +254,7 @@ class Nodes:
         }
         show("plan", start=start, target=plan.target, requirements=[item.ref for item in plan.requirements])
         refs = [item["ref"] for item in found["requirements"]]
+        preset |= {ref: held[ref] for ref in LEDGER_DATES if ref in refs and ref in held}
         return {
             "plan": found
             | {
@@ -564,7 +578,8 @@ class Nodes:
         waiting = state["report"] is not None and state["report"]["state"] == "waiting"
         report = TaskReport(steps=list(state["report"]["steps"]) if waiting else [])
         if final:
-            runner.run(plan, sent, feature["form"] is not None, report)
+            ledger_dates = feature["form"] == LEDGER_SCREEN and any(ref in sent for ref in LEDGER_DATES)
+            runner.run(plan, sent, feature["form"] is not None and not ledger_dates, report)
         else:
             runner.advance(plan, sent, report)
         return {"report": report.as_json(), "given": state["given"] | {ref: values[ref] for ref in sent}}
@@ -590,6 +605,8 @@ class Nodes:
         feature = self.features[state["plan"]["intent"]]
         if feature["review"] == "W-statement":
             return moved(state, "ready_for_user", "completed") | {"reply": "صورتحساب نمایش داده شد."}
+        if feature["form"] == LEDGER_SCREEN and all(ref in state["given"] for ref in LEDGER_DATES):
+            return moved(state, "ready_for_user", "completed") | {"reply": replies.FORM_VALUES_ENTERED}
         if feature["form"] is None:
             reply = replies.PAGE_OPEN.format(title=feature["title"])
             return moved(state, "ready_for_user", "completed") | {"reply": reply}

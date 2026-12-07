@@ -19,6 +19,14 @@ OTP transcript variants on the current form, preserves leading zeroes, and asks 
 values. Both reported CVV2 transcript variants passed an Android text replay. Final verification
 remains a user action.
 
+**Persian statement date ranges (#242, in review):** Both agent modes fill the Android statement
+filter on S-016 from Home or on the open form. The parser accepts mixed digit scripts and days
+written in words, and asks for a complete range when dates are invalid, reversed, incomplete or
+ambiguous. A date-free request keeps the form defaults. The user taps Apply. On the isolated
+Android replica, both the mixed-digit and day-word transcripts rendered `1405/08/01` and
+`1405/09/01` in both modes. Years must be written with four digits. Microphone and ASR transcription
+were outside this check.
+
 **P6 now (17 Nov 2026):** the conversational assistant drives the replica from a Persian sentence to
 the review, and never past it. On `main`: the LangGraph agent on Gemma 4 E4B and the TEI embeddings
 (#136), the frozen evaluation set and its runner (#138), the assistant-side fixes and task lifecycle

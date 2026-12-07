@@ -1,7 +1,7 @@
 """Existing graph turns can fill and correct the current replica form without authorizing it."""
 
 import pytest
-from agent_fakes import PROFILE, FakeChat, FakeEmbeddings
+from agent_fakes import PROFILE, FakeChat, FakeEmbeddings, RecordingApp
 from langgraph.types import Command
 from test_react_loop import StepChat, call
 
@@ -13,6 +13,7 @@ from assistant.lifecycle import next_input
 from assistant.lookups import FixtureLookups
 from assistant.navigator import Navigator
 from assistant.react_graph import build_agent
+from assistant.statement_dates import INVALID_DATE, NEED_RANGE, REVERSED_RANGE
 
 
 class CurrentForm:
@@ -367,3 +368,115 @@ def test_alternative_dates_need_a_single_value():
     result = graph.invoke(new_request("voice-entry", words), {"configurable": {"thread_id": "voice-entry"}})
     assert "تاریخ شروع" in result["reply"]
     assert form.calls == []
+
+
+STATEMENT_RANGE = "از ۱ آبان 1405 تا ۱ آذر 1405"
+STATEMENT_ASR_RANGE = "از یک آبان ۱۴۰۵ تا یک آذر ۱۴۰۵"
+STATEMENT_DATES = {"ledger-start": "1405/08/01", "ledger-end": "1405/09/01"}
+
+
+@pytest.mark.parametrize("agent", ["workflow", "react"])
+@pytest.mark.parametrize("range_words", [STATEMENT_RANGE, STATEMENT_ASR_RANGE])
+def test_statement_range_and_correction_on_open_form(agent, range_words):
+    form = CurrentForm("S-016", list(STATEMENT_DATES))
+    graph = graph_for(agent, form, [])
+    thread = "statement-range"
+    config = {"configurable": {"thread_id": thread}}
+    result = graph.invoke(new_request(thread, range_words), config)
+    assert result["reply"] == replies.FORM_VALUES_ENTERED
+    assert form.calls == [("fill_form", {"form": "S-016", "values": STATEMENT_DATES})]
+
+    correction = "نه، تا تاریخ ۱۴٠۵/۹/۲ اصلاح کن"
+    result = graph.invoke(next_input(result, thread, correction), config)
+    assert result["reply"] == replies.FORM_VALUES_ENTERED
+    assert form.observation["fields"] == [
+        {"ref": "ledger-start", "value": "1405/08/01"},
+        {"ref": "ledger-end", "value": "1405/09/02"},
+    ]
+    assert form.calls[-1] == ("fill_form", {"form": "S-016", "values": {"ledger-end": "1405/09/02"}})
+
+    for words, reply in [
+        ("از تاریخ ۳۱ آبان ۱۴۰۵", INVALID_DATE.format("شروع")),
+        ("از تاریخ ۳۰ اسفند ۱۴۰۵", INVALID_DATE.format("شروع")),
+        ("از ۱ آذر ۱۴۰۵ تا ۱ آبان ۱۴۰۵", REVERSED_RANGE),
+        ("از ١ آبان ۱۴۰۵ تا ١ آذر", NEED_RANGE),
+        ("از ۱ آبان ۱۴۰۵ تا ۱ آذر ۱۴۰۵ یا ۲ آذر ۱۴۰۵", NEED_RANGE),
+        ("نه، تا ۲ مهر ۱۴۰۵", REVERSED_RANGE),
+        ("تایید کن", replies.CONFIRM_BY_TOUCH),
+    ]:
+        result = graph.invoke(next_input(result, thread, words), config)
+        assert result["reply"] == reply
+        assert len(form.calls) == 2
+
+
+@pytest.mark.parametrize("agent", ["workflow", "react"])
+@pytest.mark.parametrize(
+    ("words", "dates", "reply"),
+    [
+        (f"صورتحساب {STATEMENT_RANGE} رو نشون بده", STATEMENT_DATES, None),
+        (f"صورتحساب {STATEMENT_ASR_RANGE} رو نشون بده", STATEMENT_DATES, None),
+        ("صورتحساب از ۳۱ آذر ۱۴۰۵ تا ۱ دی ۱۴۰۵", None, INVALID_DATE.format("شروع")),
+        ("صورتحساب از ۱ آذر ۱۴۰۵ تا ۱ آبان ۱۴۰۵", None, REVERSED_RANGE),
+        ("صورتحساب از ۱ آبان تا ۱ آذر ۱۴۰۵", None, NEED_RANGE),
+        ("صورتحساب رو نشون بده", None, None),
+    ],
+)
+def test_statement_request_from_home(agent, words, dates, reply):
+    app = RecordingApp()
+    chat = (
+        StepChat(
+            [
+                call("find_features", request=words),
+                call("start_task", feature="account_statement", request=words, second=None),
+            ]
+        )
+        if agent == "react"
+        else FakeChat([{"choice": "account_statement"}])
+    )
+    graph = build_agent(
+        Tools(
+            chat,
+            FeatureIndex(PROFILE["features"], FakeEmbeddings()),
+            Navigator(PROFILE),
+            FixtureLookups(),
+            app,
+            app.current_screen,
+        ),
+        agent,
+    )
+    result = graph.invoke(
+        new_request("statement-home", words), {"configurable": {"thread_id": "statement-home"}}
+    )
+    if reply:
+        assert result["reply"] == reply
+        assert app.sent == []
+        return
+    assert app.current_screen() == "S-016"
+    fills = [arguments["values"] for operation, arguments in app.sent if operation == "fill_form"]
+    assert fills == ([dates] if dates else [])
+    if dates:
+        assert result["reply"] == replies.FORM_VALUES_ENTERED
+        assert [operation for operation, _ in app.sent] == ["navigate", "fill_form"]
+
+
+def test_statement_export_request_on_open_ledger_reaches_export_form():
+    app = RecordingApp("S-016")
+    form = CurrentForm("S-016", list(STATEMENT_DATES))
+    graph = build_agent(
+        Tools(
+            FakeChat([{"choice": "statement_request"}, {}]),
+            FeatureIndex(PROFILE["features"], FakeEmbeddings()),
+            Navigator(PROFILE),
+            FixtureLookups(),
+            app,
+            app.current_screen,
+            observed=lambda: form.observation,
+        ),
+        "workflow",
+    )
+    words = f"درخواست صورتحساب {STATEMENT_RANGE} با قالب PDF"
+    result = graph.invoke(
+        new_request("statement-export", words), {"configurable": {"thread_id": "statement-export"}}
+    )
+    assert result["plan"]["intent"] == "statement_request"
+    assert app.sent == [("navigate", {"destination": "S-086"})]
