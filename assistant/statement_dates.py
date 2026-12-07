@@ -24,7 +24,17 @@ MARKER = re.compile(
     rf"(?<!\w)(?:(?P<start>از تاریخ|تاریخ شروع|از(?= (?:{DATE_HINT})|$))"
     rf"|(?P<end>تا تاریخ|تاریخ پایان|تا(?= (?:{DATE_HINT})|$)))(?!\w)"
 )
-OTHER_STATEMENT = re.compile(r"درخواست صورتحساب|خروجی|فایل|اکسل|\b(?:pdf|csv)\b|کیف", re.IGNORECASE)
+FILTER_WORDS = (
+    set(
+        "از تا تاریخ تاریخی سال ماه روز شروع پایان بازه زمانی فیلتر صورتحساب صورت حساب حسابم بانکی گردش "
+        "رو را و یا به برای بین این اون جدید لطفا لطفاً نه خیر میخوام میخوامش می خوام می خواهم "
+        "اصلاح عوض تغییر جایگزین تنظیم وارد کن کنید بده بدید بزن بزنید بذار بگذار بشه باشه "
+        "نشون نشان نمایش ببینم بیار بدهید امروز دیروز فردا".split()
+    )
+    | set(MONTHS)
+    | set(WORDS)
+    | {"اول"}
+)
 ALTERNATIVE = re.compile(r"(?<!\w)یا(?!\w)")
 CORRECTION = re.compile(r"^(?:نه|خیر)(?:[ ،,]|$)|اصلاح|عوض|تغییر|جایگزین")
 NEED_RANGE = "برای صورتحساب، تاریخ شروع و پایان را کامل بگویید، مثلاً از ۱ آبان ۱۴۰۵ تا ۱ آذر ۱۴۰۵."
@@ -51,8 +61,13 @@ def jalali_date(match: re.Match[str]) -> str | None:
 def statement_dates(text: str, current: dict[str, str] | None = None) -> dict[str, str] | str | None:
     """Return a date update, a clarification, or None when no dates were requested."""
     words = plain(text).strip(" .!؟?،,")
-    if current is not None and OTHER_STATEMENT.search(words):
-        return None
+    if current is not None:
+        # The open screen alone does not establish intent. Other task words go to the router.
+        tokens = re.findall(r"[^\W_]+", words)
+        for word in tokens:
+            base = word.removesuffix("م")
+            if word not in FILTER_WORDS and base not in FILTER_WORDS and not base.isdecimal():
+                return None
     markers = list(MARKER.finditer(words))
     dates = list(DATE.finditer(words))
     if not markers:

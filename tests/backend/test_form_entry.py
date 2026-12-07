@@ -376,7 +376,10 @@ STATEMENT_DATES = {"ledger-start": "1405/08/01", "ledger-end": "1405/09/01"}
 
 
 @pytest.mark.parametrize("agent", ["workflow", "react"])
-@pytest.mark.parametrize("range_words", [STATEMENT_RANGE, STATEMENT_ASR_RANGE])
+@pytest.mark.parametrize(
+    "range_words",
+    [STATEMENT_RANGE, STATEMENT_ASR_RANGE, f"صورتحساب حسابم رو {STATEMENT_RANGE} نشون بده"],
+)
 def test_statement_range_and_correction_on_open_form(agent, range_words):
     form = CurrentForm("S-016", list(STATEMENT_DATES))
     graph = graph_for(agent, form, [])
@@ -480,3 +483,49 @@ def test_statement_export_request_on_open_ledger_reaches_export_form():
     )
     assert result["plan"]["intent"] == "statement_request"
     assert app.sent == [("navigate", {"destination": "S-086"})]
+
+
+@pytest.mark.parametrize("agent", ["workflow", "react"])
+@pytest.mark.parametrize(
+    "words",
+    [
+        f"انتقال وجه خودکار {STATEMENT_RANGE} تنظیم کن",
+        f"{STATEMENT_RANGE} انتقال وجه خودکار تنظیم کن",
+        "انتقال وجه خودکار را از تاریخ ۱۴۰۵/۰۸/۰۱ تا تاریخ ۱۴۰۵/۰۹/۰۱ تنظیم کن",
+    ],
+)
+def test_recurring_transfer_request_on_open_ledger_reaches_schedule_form(agent, words):
+    app = RecordingApp("S-016")
+    form = CurrentForm("S-016", list(STATEMENT_DATES))
+    embeddings = FakeEmbeddings()
+    title_index = embeddings.titles.index("درخواست انتقال وجه خودکار")
+    embeddings.titles[title_index] = "انتقال وجه خودکار"
+    chat = (
+        StepChat(
+            [
+                call("find_features", request=words),
+                call("start_task", feature="recurring_transfer", request=words, second=None),
+                {},
+                call("ask_user", question="عنوان چیست؟"),
+            ]
+        )
+        if agent == "react"
+        else FakeChat([{"choice": "recurring_transfer"}, {}])
+    )
+    graph = build_agent(
+        Tools(
+            chat,
+            FeatureIndex(PROFILE["features"], embeddings),
+            Navigator(PROFILE),
+            FixtureLookups(),
+            app,
+            app.current_screen,
+            observed=lambda: form.observation,
+        ),
+        agent,
+    )
+    result = graph.invoke(
+        new_request("schedule-from-ledger", words), {"configurable": {"thread_id": "schedule-from-ledger"}}
+    )
+    assert result["plan"]["intent"] == "recurring_transfer"
+    assert app.sent == [("navigate", {"destination": "S-181"})]

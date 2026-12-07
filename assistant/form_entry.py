@@ -184,20 +184,23 @@ def fill_current(
         return None
     fields = navigator.visible_fields(screen, seen.get("modal"))
     runner = TaskRunner(StoppableBridge(bridge, stopped), navigator, lookups)
-    if screen == LEDGER_SCREEN and set(LEDGER_DATES) <= visible:
+    if screen == LEDGER_SCREEN:
+        if not set(LEDGER_DATES) <= visible:
+            return None
         current = {
             field["ref"]: plain(field["value"]) for field in seen["fields"] if field["ref"] in LEDGER_DATES
         }
         dates = statement_dates(wording, current)
         if isinstance(dates, str):
             return {"reply": dates}
-        if dates:
-            entries = {
-                navigator.requirement(screen, "field", field): dates[field["ref"]]
-                for field in fields
-                if field["ref"] in dates
-            }
-            return enter_fields(runner, seen, entries, previous)
+        if dates is None:
+            return None
+        entries = {
+            navigator.requirement(screen, "field", field): dates[field["ref"]]
+            for field in fields
+            if field["ref"] in dates
+        }
+        return enter_fields(runner, seen, entries, previous)
     mentions = field_mentions(fields, wording)
     spans: dict[tuple[int, int], set[str]] = {}
     for start, end, ref in mentions:
