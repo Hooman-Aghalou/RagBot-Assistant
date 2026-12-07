@@ -19,7 +19,7 @@ OTP transcript variants on the current form, preserves leading zeroes, and asks 
 values. Both reported CVV2 transcript variants passed an Android text replay. Final verification
 remains a user action.
 
-**Persian statement date ranges (#242, in review):** Both agent modes fill the Android statement
+**Persian statement date ranges (#242):** Both agent modes fill the Android statement
 filter on S-016 from Home or on the open form. The parser accepts mixed digit scripts and days
 written in words, and asks for a complete range when dates are invalid, reversed, incomplete or
 ambiguous. A date-free request keeps the form defaults. The user taps Apply. On the isolated
