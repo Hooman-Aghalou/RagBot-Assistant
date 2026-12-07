@@ -409,22 +409,21 @@ private fun WalletReceipt(
         return
     }
     // FN-RECOVERY: the standalone wallet top-up hands its result to this receipt.
-        val status =
-            when (funding.outcome) {
-                FundingOutcome.FAILED -> "ناموفق"
-                FundingOutcome.UNKNOWN -> "نامعلوم"
-                else -> "موفق"
-            }
-        TransferValue("نوع تراکنش", "افزایش موجودی | $status")
-        TransferValue("مبلغ (ریال)", persianNumber(FundingRules.amount(funding.amount)))
-        TransferValue("کیف مقصد", funding.target)
-    TransferValue("زمان", MockBank.clock())
-    TransferValue("شماره پیگیری", FundingFixture.TRACKING)
-    Button(
-        { onUnavailable("اشتراک‌گذاری رسید") },
-        Modifier.fillMaxWidth().testTag("wallet-receipt-share"),
-    ) {
-        Text("اشتراک‌گذاری")
+    val status = funding.outcome.receiptStatus
+    val statusLabel = when (status) {
+        ReceiptStatus.SUCCESS -> "موفق"
+        ReceiptStatus.FAILED -> "ناموفق"
+        ReceiptStatus.UNKNOWN -> "نامعلوم"
     }
+    val time = remember(funding) { MockBank.clock() }
+    val rows = listOf(
+        "کیف مقصد" to funding.target,
+        "مبلغ (ریال)" to persianNumber(FundingRules.amount(funding.amount)),
+        "زمان" to time,
+    )
+    ShareableReceipt(
+        "افزایش موجودی | $statusLabel", status, rows, FundingFixture.TRACKING,
+        "wallet-receipt-share", "اشتراک‌گذاری", onUnavailable,
+    )
     OutlinedButton(onBack, Modifier.fillMaxWidth()) { Text("بازگشت") }
 }

@@ -253,59 +253,55 @@ private fun FundingReceipt(
     onUnavailable: (String) -> Unit,
 ) {
     val amount = persianNumber(FundingRules.amount(draft.amount))
-    when (draft.outcome) {
-        FundingOutcome.SUCCESS,
-        FundingOutcome.PENDING ->
-            Text(
-                "فرایند افزایش موجودی با موفقیت انجام شد.",
-                Modifier.testTag("funding-status"),
-                color = ServiceGreen,
-            )
-        FundingOutcome.FAILED ->
-            Text(
-                "فرایند افزایش موجودی بامشکل مواجه شده است.",
-                Modifier.testTag("funding-status"),
-                color = MaterialTheme.colorScheme.error,
-            )
-        FundingOutcome.UNKNOWN ->
-            Text("فرایند افزایش موجودی نامعلوم است.", Modifier.testTag("funding-status"))
+    val status = draft.outcome.receiptStatus
+    val message = when (status) {
+        ReceiptStatus.SUCCESS -> "فرایند افزایش موجودی با موفقیت انجام شد."
+        ReceiptStatus.FAILED -> "فرایند افزایش موجودی بامشکل مواجه شده است."
+        ReceiptStatus.UNKNOWN -> "فرایند افزایش موجودی نامعلوم است."
     }
-    val success = draft.outcome == FundingOutcome.SUCCESS || draft.outcome == FundingOutcome.PENDING
+    val statusTag = Modifier.testTag("funding-status")
     if (!flow.inFlow) {
         // Recovered legacy receipt fields of S-217.
-        TransferValue("مقصد", fundingTarget(flow, draft.target))
-        TransferValue(
-            "به نام",
-            AccountFixture.accounts.find { it.key == draft.target }?.owner ?: "",
+        val time = remember(draft) { MockBank.clock() }
+        val rows = listOf(
+            "مقصد" to fundingTarget(flow, draft.target),
+            "به نام" to (AccountFixture.accounts.find { it.key == draft.target }?.owner ?: ""),
+            "مبلغ (ریال)" to amount,
+            "زمان" to time,
         )
-        TransferValue("مبلغ (ریال)", amount)
-        TransferValue("زمان", MockBank.clock())
-                TransferValue("شماره پیگیری", FundingFixture.TRACKING)
-        Button(
-            { onUnavailable("اشتراک‌گذاری رسید") },
-            Modifier.fillMaxWidth().testTag("funding-share"),
-        ) {
-            Text("اشتراک‌گذاری")
-        }
+        ShareableReceipt(
+            message, status, rows, FundingFixture.TRACKING,
+            "funding-share", "اشتراک‌گذاری", onUnavailable, statusTag,
+        )
         OutlinedButton(onLeave, Modifier.fillMaxWidth().testTag("funding-done")) { Text("بازگشت") }
-    } else if (success) {
-        Text("مبلغ $amount ریال شارژ شد")
-        Text("برای ادامه فرایند دکمه ادامه را کلیک کنید.", fontSize = 13.sp)
-        // The calling journey is not built, so continuing returns to where the flow started.
-        Button(onLeave, Modifier.fillMaxWidth().testTag("funding-done")) { Text("ادامه فرایند") }
-        OutlinedButton(onLeave, Modifier.fillMaxWidth().testTag("funding-cancel")) {
-            Text("انصراف")
+        return
+    }
+
+    val rows = if (status == ReceiptStatus.SUCCESS) listOf("مبلغ (ریال)" to amount) else emptyList()
+    ShareableReceipt(
+        message, status, rows, FundingFixture.TRACKING,
+        "funding-share", "اشتراک‌گذاری", onUnavailable, statusTag,
+    )
+    when (status) {
+        ReceiptStatus.SUCCESS -> {
+            Text("مبلغ $amount ریال شارژ شد")
+            Text("برای ادامه فرایند دکمه ادامه را کلیک کنید.", fontSize = 13.sp)
+            // The calling journey is not built, so continuing returns to where the flow started.
+            Button(onLeave, Modifier.fillMaxWidth().testTag("funding-done")) { Text("ادامه فرایند") }
+            OutlinedButton(onLeave, Modifier.fillMaxWidth().testTag("funding-cancel")) {
+                Text("انصراف")
+            }
         }
-    } else if (draft.outcome == FundingOutcome.FAILED) {
-        Button(onLeave, Modifier.fillMaxWidth().testTag("funding-done")) { Text("بستن") }
-    } else {
-        Text("شماره پیگیری: ${FundingFixture.TRACKING}")
-        Button(
-            { onUnavailable("پیگیری نتیجهٔ افزایش موجودی") },
-            Modifier.fillMaxWidth().testTag("funding-track"),
-        ) {
-            Text("پیگیری")
+        ReceiptStatus.FAILED ->
+            Button(onLeave, Modifier.fillMaxWidth().testTag("funding-done")) { Text("بستن") }
+        ReceiptStatus.UNKNOWN -> {
+            Button(
+                { onUnavailable("پیگیری نتیجهٔ افزایش موجودی") },
+                Modifier.fillMaxWidth().testTag("funding-track"),
+            ) {
+                Text("پیگیری")
+            }
+            OutlinedButton(onLeave, Modifier.fillMaxWidth().testTag("funding-done")) { Text("بستن") }
         }
-        OutlinedButton(onLeave, Modifier.fillMaxWidth().testTag("funding-done")) { Text("بستن") }
     }
 }

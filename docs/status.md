@@ -112,6 +112,7 @@ The canonical remaining frontend tracker is [frontend replication steps](plan/fr
 
 | Task | Status | Scope and remaining work |
 |---|---|---|
+| #244 Android transaction receipts | Done | The Android replica uses the same RTL receipt design and PNG sharing across its implemented receipt screens. The card receipt masks the source card. Device checks cover card and interbank transfers, payments, funding outcomes, and a readable shared PNG. |
 | #227 Android assistant dictation | Done | The Persian panel shows incoming microphone signal and records into an editable draft when speech is ready. Verified Enter and touch Send, speech recovery, and a standalone transfer that stayed at review ([rehearsal](runbook/standalone-assistant.md#android-dictation-227)). |
 | #228 Web assistant dictation | In review | Browser recording, HTTPS speech forwarding and editable drafts passed the synthetic and real-provider rehearsals. The attendee-origin speaker check is pending ([procedure](runbook/standalone-assistant.md#browser-dictation-228)). |
 | #216 Demo 7/8 NegahOrbit web rehearsal | Done | Three clean browser rehearsals verified the selected journeys, ordered bridge progress, four palettes, session isolation, and a provider switch, failure and recovery. [Script and acceptance record](runbook/standalone-assistant.md#demo-78-web-rehearsal) |

@@ -65,21 +65,26 @@ internal fun BankReceipt(onBack: () -> Unit, onUnavailable: (String) -> Unit) {
     ) {
         if (receipt == null) Text("رسیدی برای نمایش وجود ندارد.")
         else {
-            Text("عملیات با موفقیت انجام شد.", color = ServiceGreen)
-            TransferValue("نوع تراکنش", receipt.title)
-            if (receipt.amount > 0)
-                TransferValue("مبلغ (ریال)", persianNumber(receipt.amount))
-            TransferValue("مبدا", receipt.source)
-            TransferValue("مقصد", receipt.destination)
-            receipt.rows.forEach { (label, value) -> TransferValue(label, value) }
-            TransferValue("زمان", receipt.time)
-            TransferValue("شماره پیگیری", receipt.trace)
-        }
-        Button(
-            { onUnavailable("ذخیره و اشتراک‌گذاری رسید") },
-            Modifier.fillMaxWidth().testTag("bank-receipt-share"),
-        ) {
-            Text("ذخیره و اشتراک‌گذاری")
+            val sourceCard = receipt.rows.firstOrNull { it.first == "کارت مبدا" }
+            val destination = receipt.rows.firstOrNull { it.first == "کارت مقصد" || it.first == "مقصد" }
+            val rows = buildList {
+                add("مبدا" to (sourceCard?.let { cardNumberGroups(it.second) } ?: receipt.source))
+                if (destination == null) add("مقصد" to receipt.destination)
+                else {
+                    val value =
+                        if (destination.first == "کارت مقصد") cardNumberGroups(destination.second)
+                        else destination.second
+                    add("مقصد" to value)
+                    if (receipt.destination != destination.second) add("به نام" to receipt.destination)
+                }
+                addAll(receipt.rows.filterNot { it == sourceCard || it == destination })
+                add("زمان" to receipt.time)
+                if (receipt.amount > 0) add("مبلغ" to "${persianNumber(receipt.amount)} ریال")
+            }
+            ShareableReceipt(
+                "${receipt.title} - موفق", ReceiptStatus.SUCCESS, rows, receipt.trace,
+                "bank-receipt-share", "ذخیره و اشتراک‌گذاری", onUnavailable,
+            )
         }
         OutlinedButton(onBack, Modifier.fillMaxWidth().testTag("bank-receipt-done")) {
             Text("بازگشت به خانه")

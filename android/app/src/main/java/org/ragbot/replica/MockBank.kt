@@ -426,7 +426,10 @@ internal object MockBank {
             cvv2.length !in 3..4 || expiry.length != 4 -> failure("invalid-secret")
             !validCard(draft.destination) -> failure("invalid-card")
             !knownCard(draft.destination) -> failure("recipient-not-found")
-            else ->
+            else -> {
+                val source = latinDigits(draft.source)
+                val sourceNumber = MockData.current.cards.find { it.key == source }?.number ?: source
+                val masked = sourceNumber.take(4) + "********" + sourceNumber.takeLast(4)
                 pay(
                     "card-transfer",
                     "کارت به کارت",
@@ -434,8 +437,12 @@ internal object MockBank {
                     latinDigits(draft.amount).toLong(),
                     recipient(draft.destination) ?: draft.destination,
                     password,
-                    listOf("کارت مقصد" to latinDigits(draft.destination)),
+                    listOf(
+                        "کارت مبدا" to masked,
+                        "کارت مقصد" to latinDigits(draft.destination),
+                    ),
                 )
+            }
         }
 
     fun accountTransfer(draft: AccountTransferDraft): BankResult {
